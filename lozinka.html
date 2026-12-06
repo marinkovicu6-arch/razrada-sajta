@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<form class="kartica stack" id="forma">
+  <h1 data-t="lozinka.naslov"></h1>
+  <p data-t="lozinka.opis"></p>
+  <label><span data-t="prijava.mejl"></span><input id="mejl" type="email" autocomplete="email" required></label>
+  <div id="poruka" class="poruka" role="status"></div>
+  <button class="dugme" type="submit" id="dugme" data-t="lozinka.dugme"></button>
+  <a href="prijava.html" data-t="opste.nazad"></a>
+</form>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("lozinka.naslov");
+  var f = document.getElementById("forma"), poruka = document.getElementById("poruka"), dugme = document.getElementById("dugme");
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var mejl = document.getElementById("mejl").value.trim();
+    dugme.disabled = true; poruka.className = "poruka"; poruka.textContent = t("opste.ucitava");
+    R.zaboravljena(mejl).then(function (r) {
+      /* isti odgovor da li nalog postoji ili ne (ne otkriva se ko ima nalog) */
+      if (r.ok || r.status === 400 || r.status === 404) { poruka.className = "poruka ok"; poruka.textContent = t("lozinka.poslato", { mejl: mejl }); return; }
+      dugme.disabled = false; poruka.className = "poruka greska"; poruka.textContent = R.porukaGreske(r);
+    }, function (g) { dugme.disabled = false; poruka.className = "poruka greska"; poruka.textContent = R.porukaGreske(g); });
+  });
+})();
+</script>
+</body>
+</html>

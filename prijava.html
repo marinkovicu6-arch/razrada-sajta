@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<form class="kartica stack" id="forma">
+  <h1 data-t="prijava.naslov"></h1>
+  <label><span data-t="prijava.mejl"></span><input id="mejl" type="email" autocomplete="username" required></label>
+  <label><span data-t="prijava.lozinka"></span><input id="lozinka" type="password" autocomplete="current-password" required></label>
+  <div id="poruka" class="poruka" role="status"></div>
+  <button class="dugme" type="submit" id="dugme" data-t="prijava.dugme"></button>
+  <div class="red"><a href="lozinka.html" data-t="prijava.zaboravljena"></a><a href="registracija.html" data-t="prijava.nemam"></a></div>
+</form>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("prijava.naslov");
+  var f = document.getElementById("forma"), poruka = document.getElementById("poruka"), dugme = document.getElementById("dugme");
+  var dalje = new URLSearchParams(location.search).get("dalje");
+  var cilj = /^(admin\/)?[a-z-]+\.html$/.test(dalje || "") ? dalje : "nalog.html";
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    dugme.disabled = true; poruka.className = "poruka"; poruka.textContent = t("opste.ucitava");
+    R.prijava(document.getElementById("mejl").value, document.getElementById("lozinka").value).then(function (r) {
+      if (r.ok) { location.href = cilj; return; }
+      dugme.disabled = false; poruka.className = "poruka greska"; poruka.textContent = R.porukaGreske(r);
+    }, function (g) { dugme.disabled = false; poruka.className = "poruka greska"; poruka.textContent = R.porukaGreske(g); });
+  });
+})();
+</script>
+</body>
+</html>

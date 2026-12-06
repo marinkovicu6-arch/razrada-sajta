@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<form class="kartica stack" id="forma">
+  <h1 data-t="nova.naslov"></h1>
+  <label><span data-t="reg.lozinka"></span><input id="lozinka" type="password" autocomplete="new-password" required minlength="8"></label>
+  <label><span data-t="reg.lozinka2"></span><input id="lozinka2" type="password" autocomplete="new-password" required minlength="8"></label>
+  <div id="poruka" class="poruka" role="status"></div>
+  <button class="dugme" type="submit" id="dugme" data-t="nova.dugme"></button>
+</form>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("nova.naslov");
+  var f = document.getElementById("forma"), poruka = document.getElementById("poruka"), dugme = document.getElementById("dugme");
+  var javi = function (tekst, vrsta) { poruka.textContent = tekst; poruka.className = "poruka " + (vrsta || ""); };
+  /* link iz mejla „Nova lozinka": #access_token=…&type=recovery; token ostaje samo u memoriji ove strane */
+  var r = R.izFragmenta();
+  var pristup = r && !r.greska && r.vrsta === "recovery" ? r.pristup : null;
+  if (!pristup) { javi(t("nova.nema-linka"), "greska"); dugme.disabled = true; }
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var l1 = document.getElementById("lozinka").value, l2 = document.getElementById("lozinka2").value;
+    if (l1.length < 8) return javi(t("reg.kratka"), "greska");
+    if (l1 !== l2) return javi(t("reg.razlicite"), "greska");
+    dugme.disabled = true; javi(t("opste.ucitava"));
+    R.novaLozinka(pristup, l1).then(function (o) {
+      if (o.ok) { f.querySelectorAll("input").forEach(function (x) { x.disabled = true; }); javi(t("nova.gotovo"), "ok"); return; }
+      dugme.disabled = false; javi(R.porukaGreske(o), "greska");
+    }, function (g) { dugme.disabled = false; javi(R.porukaGreske(g), "greska"); });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+/* RAZRADA — stil sajta (INFRA-4A). Boje i mere su tokeni programa (`app/globals.css`), svetla i tamna tema. */
+@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url("font/inter-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url("font/inter-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url("font/inter-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url("font/inter-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: Inter; font-weight: 800; font-display: swap; src: url("font/inter-latin-ext-800-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C0,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: Inter; font-weight: 800; font-display: swap; src: url("font/inter-latin-800-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212,U+2215,U+FEFF,U+FFFD; }
+
+:root, [data-tema="tamna"] {
+  color-scheme: dark;
+  --t-podloga: #000000; --t-p0: #141518; --t-p1: #1a1b1f; --t-p2: #24252b;
+  --t-mastilo: #f2f4f8; --t-mastilo-2: #adafb5; --t-mastilo-3: #8a8c93;
+  --t-linija: rgba(255,255,255,.07); --t-linija-2: rgba(255,255,255,.14);
+  --t-akcenat: #45b8f0; --t-akcenat-jak: #7cccf4; --t-akcenat-meko: rgba(69,184,240,.14); --t-akcenat-tekst: #ffffff;
+  --t-akcenat-puna: linear-gradient(180deg,#2a68c2,#1b4f99);
+  --t-ok: #5fd08a; --t-greska: #f07b7b; --t-paznja: #e0a85a; --t-senka: rgba(0,0,0,.45);
+  --radius-kartica: 16px; --radius-dugme: 10px;
+}
+[data-tema="svetla"] {
+  color-scheme: light;
+  --t-podloga: #e6e8ec; --t-p0: #f4f5f7; --t-p1: #ffffff; --t-p2: #eceef2;
+  --t-mastilo: #1a212e; --t-mastilo-2: #5b6577; --t-mastilo-3: #99a2b1;
+  --t-linija: rgba(20,32,60,.09); --t-linija-2: rgba(20,32,60,.18);
+  --t-akcenat: #1f5ca8; --t-akcenat-jak: #17497f; --t-akcenat-meko: rgba(31,92,168,.1); --t-akcenat-tekst: #ffffff;
+  --t-akcenat-puna: #1f5ca8;
+  --t-ok: #1f9e6e; --t-greska: #c94343; --t-paznja: #b07c1f; --t-senka: rgba(20,32,60,.16);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  min-height: 100vh; display: flex; flex-direction: column; background: var(--t-podloga); color: var(--t-mastilo);
+  font: 15px/1.55 Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+a { color: var(--t-akcenat); text-decoration: none; }
+a:hover { color: var(--t-akcenat-jak); }
+h1 { font-size: 30px; font-weight: 800; letter-spacing: -.01em; margin: 0 0 8px; }
+h2 { font-size: 20px; font-weight: 800; margin: 0 0 12px; }
+h3 { font-size: 15px; font-weight: 500; margin: 0 0 6px; }
+p { margin: 0 0 10px; color: var(--t-mastilo-2); }
+
+#zaglavlje {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px clamp(16px, 4vw, 40px);
+  border-bottom: 1px solid var(--t-linija); background: var(--t-p0);
+}
+.logo { display: flex; align-items: center; gap: 10px; color: var(--t-akcenat); font-weight: 800; letter-spacing: .08em; }
+.logo span { color: var(--t-mastilo); }
+nav { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; justify-content: flex-end; font-size: 14px; }
+nav a { color: var(--t-mastilo-2); }
+nav a.aktivno, nav a:hover { color: var(--t-mastilo); }
+.veza { background: none; border: none; padding: 0; color: var(--t-mastilo-2); font: inherit; cursor: pointer; }
+.veza:hover { color: var(--t-mastilo); }
+
+main { flex: 1; width: min(1080px, 100%); margin: 0 auto; padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px); }
+main.uska { width: min(440px, 100%); }
+#podnozje { padding: 20px; text-align: center; font-size: 13px; color: var(--t-mastilo-3); border-top: 1px solid var(--t-linija); }
+
+.kartica { background: var(--t-p1); border: 1px solid var(--t-linija-2); border-radius: var(--radius-kartica); padding: 24px; }
+.kartice { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.stack { display: grid; gap: 12px; }
+.red { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+label { display: grid; gap: 4px; font-size: 13px; color: var(--t-mastilo-2); }
+input, textarea, select {
+  height: 38px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--t-linija-2); background: var(--t-p0);
+  color: var(--t-mastilo); font: inherit; font-size: 14px;
+}
+textarea { height: 72px; padding: 8px 12px; resize: vertical; }
+input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--t-akcenat); outline-offset: 1px; }
+.dugme {
+  display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border-radius: var(--radius-dugme);
+  border: none; background: var(--t-akcenat-puna); color: var(--t-akcenat-tekst); font: inherit; font-weight: 500; cursor: pointer;
+}
+.dugme:hover { color: var(--t-akcenat-tekst); filter: brightness(1.08); }
+.dugme.drugo { background: var(--t-p2); color: var(--t-mastilo); border: 1px solid var(--t-linija-2); }
+.dugme.malo { height: 30px; padding: 0 12px; font-size: 13px; }
+.dugme[disabled] { opacity: .45; cursor: default; filter: none; }
+.poruka { font-size: 14px; color: var(--t-mastilo-2); }
+.poruka.greska { color: var(--t-greska); }
+.poruka.ok { color: var(--t-ok); }
+.sitno { font-size: 13px; color: var(--t-mastilo-3); }
+
+.hero { display: grid; gap: 14px; padding: 24px 0 40px; }
+.hero .znak-veliki { color: var(--t-akcenat); }
+.hero .moto { color: var(--t-akcenat); font-weight: 500; letter-spacing: .02em; }
+.hero h1 { font-size: clamp(30px, 5vw, 46px); max-width: 16em; }
+.hero p { font-size: 17px; max-width: 38em; }
+.cena { font-size: 26px; font-weight: 800; color: var(--t-mastilo); }
+section { margin-top: 40px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-weight: 500; color: var(--t-mastilo-2); padding: 8px 10px; border-bottom: 1px solid var(--t-linija-2); }
+td { padding: 8px 10px; border-bottom: 1px solid var(--t-linija); vertical-align: top; }
+tr.klik { cursor: pointer; }
+tr.klik:hover td { background: var(--t-akcenat-meko); }
+.oznaka { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 500; }
+.oznaka.aktivan { background: color-mix(in srgb, var(--t-ok) 18%, transparent); color: var(--t-ok); }
+.oznaka.istice { background: color-mix(in srgb, var(--t-paznja) 20%, transparent); color: var(--t-paznja); }
+.oznaka.istekao, .oznaka.bez-licence { background: var(--t-p2); color: var(--t-mastilo-2); }
+.oznaka.blokiran { background: color-mix(in srgb, var(--t-greska) 18%, transparent); color: var(--t-greska); }
+.tabovi { display: flex; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; }
+.tabovi button { border: 1px solid var(--t-linija-2); background: var(--t-p1); color: var(--t-mastilo-2); border-radius: 99px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.tabovi button.aktivno { background: var(--t-akcenat-meko); color: var(--t-mastilo); border-color: var(--t-akcenat); }
+.broj { font-size: 28px; font-weight: 800; }
+pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; color: var(--t-mastilo-2); margin: 4px 0 0; }
+.dva { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 760px) { .dva { grid-template-columns: 1fr; } nav { font-size: 13px; } }
+[hidden] { display: none !important; }

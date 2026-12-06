@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<div class="kartica stack">
+  <h1 id="naslov" data-t="potvrda.naslov"></h1>
+  <p id="opis" data-t="potvrda.opis"></p>
+  <a class="dugme" href="preuzimanje.html" data-t="pocetna.preuzmi"></a>
+</div>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("potvrda.naslov");
+  /* link iz mejla: #access_token=…&type=signup (ili #error_code=…) — sesija se ovde ne čuva, prijava je u programu */
+  var r = R.izFragmenta();
+  if (!r || r.greska || !r.pristup) {
+    document.getElementById("naslov").textContent = t("potvrda.naslov");
+    var o = document.getElementById("opis"); o.textContent = t("potvrda.greska"); o.className = "poruka greska";
+  }
+})();
+</script>
+</body>
+</html>

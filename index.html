@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main>
+<div class="hero">
+  <div class="znak-veliki" id="znak"></div>
+  <div class="moto" data-t="moto"></div>
+  <h1 data-t="pocetna.naslov"></h1>
+  <p data-t="pocetna.opis"></p>
+  <div class="red" style="justify-content:flex-start">
+    <a class="dugme" href="preuzimanje.html" data-t="pocetna.preuzmi"></a>
+    <a class="dugme drugo" href="registracija.html" data-t="nav.registracija"></a>
+    <span class="sitno" data-t="pocetna.probaj"></span>
+  </div>
+</div>
+<div class="kartice">
+  <div class="kartica"><h3 data-t="pocetna.f1.naslov"></h3><p data-t="pocetna.f1.opis"></p></div>
+  <div class="kartica"><h3 data-t="pocetna.f2.naslov"></h3><p data-t="pocetna.f2.opis"></p></div>
+  <div class="kartica"><h3 data-t="pocetna.f3.naslov"></h3><p data-t="pocetna.f3.opis"></p></div>
+</div>
+<section>
+  <h2 data-t="cene.naslov"></h2>
+  <div id="cene" class="stack"><p data-t="opste.ucitava"></p></div>
+  <p class="sitno" data-t="cene.porez"></p>
+</section>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("nav.pocetna");
+  document.getElementById("znak").appendChild(R.znak(64));
+  var kutija = document.getElementById("cene");
+  /* cene SAMO sa servera (Edge `planovi` → Paddle); bez cene „—" */
+  R.edge("planovi", {}).then(function (r) {
+    R.isprazni(kutija);
+    var planovi = r.ok && r.j && r.j.ok && Array.isArray(r.j.planovi) ? r.j.planovi : [];
+    if (!planovi.length) { kutija.appendChild(el("p", { tekst: t("cene.nema") })); return; }
+    var nivoi = [];
+    planovi.forEach(function (p) { var n = p.nivo || ""; if (nivoi.indexOf(n) < 0) nivoi.push(n); });
+    nivoi.forEach(function (n) {
+      var red = el("div", { klasa: "kartice" });
+      planovi.filter(function (p) { return (p.nivo || "") === n; }).forEach(function (p) {
+        red.appendChild(el("div", { klasa: "kartica stack" },
+          el("h3", { tekst: t("plan." + p.plan) }),
+          el("div", { klasa: "cena", tekst: p.cena || "—" })));
+      });
+      if (n) kutija.appendChild(el("h3", { tekst: t("cene.nivo." + n) }));
+      kutija.appendChild(red);
+    });
+  }, function () { R.isprazni(kutija).appendChild(el("p", { klasa: "poruka greska", tekst: t("opste.bez-veze") })); });
+})();
+</script>
+</body>
+</html>

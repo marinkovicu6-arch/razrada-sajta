@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="../">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="../ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../stil.css">
+<script src="../podesavanje.js"></script>
+<script src="../tekstovi.js"></script>
+<script src="../razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main>
+<h1 data-t="admin.naslov"></h1>
+<div id="poruka" class="poruka" role="status"></div>
+<div class="tabovi" id="tabovi" hidden></div>
+<div id="sadrzaj"></div>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  "use strict";
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("admin.naslov");
+  /* Svaki poziv ide kroz public.admin_* (server: private.trazi_admina → 403 za ne-admina). Ova strana samo crta. */
+  var poruka = document.getElementById("poruka"), sadrzaj = document.getElementById("sadrzaj"), tabovi = document.getElementById("tabovi");
+  var javi = function (tekst, vrsta) { poruka.textContent = tekst || ""; poruka.className = "poruka " + (vrsta || ""); };
+  var uPrijavu = function () { location.href = "../prijava.html?dalje=admin/index.html"; };
+  var greska = function (g) { if (g && g.sesija) return uPrijavu(); javi(R.porukaGreske(g), "greska"); };
+  var zabranjeno = function () { R.isprazni(sadrzaj); tabovi.hidden = true; javi(t("admin.zabranjeno"), "greska"); };
+  /** poziv panela: 401 → prijava, 403 → zabranjeno, ostalo → poruka */
+  function poziv(ime, args) {
+    return R.rpc(ime, args).then(function (r) {
+      if (r.status === 401) { uPrijavu(); throw new Error("401"); }
+      if (r.status === 403) { zabranjeno(); throw new Error("403"); }
+      if (!r.ok) { javi((r.j && r.j.message) || R.porukaGreske(r), "greska"); throw new Error(String(r.status)); }
+      return r.j;
+    }, function (g) { greska(g); throw g; });
+  }
+  var tabela = function (kolone, redovi) {
+    return el("table", {}, el("thead", {}, el("tr", {}, kolone.map(function (k) { return el("th", { tekst: t(k) }); }))), el("tbody", {}, redovi));
+  };
+  var kad = function (x) { return x ? R.datum(x) + " " + String(x).slice(11, 16) : "—"; };
+  var vr = function (x) { return x === null || x === undefined || x === "" ? "—" : String(x); };
+
+  /* ——— PREGLED ——— */
+  function pregled() {
+    poziv("admin_pregled").then(function (p) {
+      var b = function (k, v, dodatak) { return el("div", { klasa: "kartica" }, el("div", { klasa: "sitno", tekst: t(k) }), el("div", { klasa: "broj", tekst: v }), dodatak || null); };
+      var prihod = (p.prihod_meseca || []).map(function (x) { return x.iznos + " " + x.valuta; }).join(" · ") || "—";
+      R.isprazni(sadrzaj).appendChild(el("div", { klasa: "kartice" },
+        b("admin.p.korisnika", p.korisnika), b("admin.p.aktivnih", p.aktivnih), b("admin.p.novih", p.novih_nedelje),
+        b("admin.p.isticu", p.isticu_7), b("admin.p.isteklih", p.isteklih), b("admin.p.blokiranih", p.blokiranih),
+        b("admin.p.uredjaja", p.uredjaja), b("admin.p.prihod", prihod, el("div", { klasa: "sitno", tekst: t("admin.p.uplata", { broj: p.uplata_meseca }) }))));
+    }, function () {});
+  }
+
+  /* ——— KORISNICI ——— */
+  function korisnici(trazi) {
+    var polje = el("input", { type: "search", placeholder: t("admin.trazi"), value: trazi || "", stil: "width:min(360px,100%)" });
+    var lista = el("div", {}, el("p", { tekst: t("opste.ucitava") }));
+    var tajmer = null;
+    polje.addEventListener("input", function () { clearTimeout(tajmer); tajmer = setTimeout(function () { ucitaj(polje.value); }, 300); });
+    R.isprazni(sadrzaj).appendChild(el("div", { klasa: "stack" }, polje, lista));
+    function ucitaj(q) {
+      poziv("admin_korisnici", { p_trazi: q || null }).then(function (spisak) {
+        R.isprazni(lista).appendChild(tabela(["admin.k.firma", "admin.k.mejl", "admin.k.plan", "admin.k.vazi", "admin.k.racunara", "admin.k.prijava", "admin.k.verzija"],
+          spisak.map(function (k) {
+            return el("tr", { klasa: "klik", naclick: function () { korisnik(k.firma_id); } },
+              el("td", {}, el("span", { klasa: "oznaka " + k.stanje, tekst: t("admin.stanje." + k.stanje) }), " ", vr(k.firma)),
+              el("td", { tekst: vr(k.mejl) }), el("td", { tekst: k.plan ? t("plan." + k.plan) : "—" }),
+              el("td", { tekst: k.plan === "trajna" ? "∞" : R.datum(k.vazi_do) }), el("td", { tekst: vr(k.uredjaja) }),
+              el("td", { tekst: R.datum(k.poslednja_prijava) }), el("td", { tekst: vr(k.verzija) }));
+          })));
+      }, function () {});
+    }
+    ucitaj(trazi);
+  }
+
+  /* ——— JEDAN KORISNIK (firma) ——— */
+  function korisnik(firma) {
+    javi("");
+    poziv("admin_korisnik", { p_firma: firma }).then(function (d) {
+      var l = d.licenca || {};
+      var radnja = function (ime, args) { return poziv(ime, args).then(function () { javi(t("admin.uradjeno"), "ok"); korisnik(firma); }, function () {}); };
+      var razlog = el("input", { placeholder: t("admin.razlog") });
+      var datumDo = el("input", { type: "date" });
+      var planIzbor = el("select", {}, ["mesecni", "godisnji", "trajna", "odrzavanje", "proba"].map(function (p) { return el("option", { value: p, tekst: t("plan." + p) }); }));
+      var planDo = el("input", { type: "date", title: t("admin.dodeli-do") });
+      var beleska = el("textarea", { placeholder: t("admin.beleska"), maxlength: "2000" });
+      /* INFRA-4D: paketi Biblioteke ove firme — obavezan (dobijaju svi) ili Dodeli / Ukini */
+      var paketiFirme = el("div", { klasa: "stack" });
+      poziv("admin_paketi_firme", { p_firma: firma }).then(function (lista) {
+        if (!lista.length) { paketiFirme.appendChild(el("p", { klasa: "sitno", tekst: t("admin.b.nema") })); return; }
+        lista.forEach(function (p) {
+          var opis = vr(p.naziv) + " · v" + p.verzija + (p.kanal === "probni" ? " · " + t("admin.b.probni") : "");
+          paketiFirme.appendChild(el("div", { klasa: "red" }, el("span", { tekst: opis }),
+            p.obavezan ? el("span", { klasa: "sitno", tekst: t("admin.b.svima") })
+              : p.dodeljeno ? el("button", { type: "button", klasa: "dugme drugo malo", tekst: t("admin.b.ukini"), naclick: function () { radnja("admin_paket_ukini", { p_firma: firma, p_paket: p.id }); } })
+                : el("button", { type: "button", klasa: "dugme drugo malo", tekst: t("admin.b.dodeli"), naclick: function () { radnja("admin_paket_dodeli", { p_firma: firma, p_paket: p.id }); } })));
+        });
+      }, function () {});
+      var levo = el("div", { klasa: "kartica stack" },
+        el("h2", { tekst: vr(d.firma && d.firma.naziv) }),
+        el("div", { klasa: "red" }, el("span", { klasa: "sitno", tekst: t("admin.d.licenca") }),
+          el("b", { tekst: (l.plan ? t("plan." + l.plan) : "—") + " · " + (l.plan === "trajna" ? "∞ · " + t("nalog.odrzavanje-do") + " " + R.datum(l.odrzavanje_do) : R.datum(l.vazi_do)) })),
+        el("div", { klasa: "red" }, el("span", { klasa: "sitno", tekst: t("nalog.mesta") + " · " + t("admin.d.kanal") + " · " + t("admin.d.pretplata") }),
+          el("span", { tekst: vr(l.mesta) + " · " + vr(l.kanal) + " · " + vr(l.status_pretplate) })),
+        l.blokirano ? el("p", { klasa: "poruka greska", tekst: t("nalog.blokiran", { razlog: vr(l.razlog_blokade) }) }) : null,
+        l.blokirano
+          ? el("button", { type: "button", klasa: "dugme drugo", tekst: t("admin.odblokiraj"), naclick: function () { radnja("admin_odblokiraj", { p_firma: firma }); } })
+          : el("div", { klasa: "red" }, razlog, el("button", { type: "button", klasa: "dugme drugo", tekst: t("admin.blokiraj"), naclick: function () { radnja("admin_blokiraj", { p_firma: firma, p_razlog: razlog.value }); } })),
+        el("div", { klasa: "red" }, el("span", { tekst: t("admin.produzi") }), datumDo,
+          el("button", { type: "button", klasa: "dugme drugo", tekst: t("opste.sacuvaj"), naclick: function () { if (datumDo.value) radnja("admin_produzi", { p_firma: firma, p_do: datumDo.value }); } })),
+        el("div", { klasa: "red" }, el("span", { tekst: t("admin.dodeli") }), planIzbor, planDo,
+          el("button", { type: "button", klasa: "dugme drugo", tekst: t("opste.sacuvaj"), naclick: function () { radnja("admin_dodeli_plan", { p_firma: firma, p_plan: planIzbor.value, p_do: planDo.value || null }); } })),
+        el("h3", { tekst: t("admin.paket") }), paketiFirme,
+        el("h3", { tekst: t("admin.d.clanovi") }),
+        (d.clanovi || []).map(function (c) { return el("div", { klasa: "sitno", tekst: vr(c.mejl) + " · " + vr(c.uloga) + " · " + (c.mejl_potvrdjen ? "✓" : "✗") + " · " + R.datum(c.poslednja_prijava) }); }),
+        el("h3", { tekst: t("admin.d.uredjaji") }),
+        (d.uredjaji || []).map(function (u) {
+          return el("div", { klasa: "red" }, el("span", { klasa: "sitno", tekst: vr(u.naziv) + " · " + vr(u.os) + " · " + vr(u.verzija_programa) + " · " + R.datum(u.poslednja_prijava) }),
+            u.odjavljen ? el("span", { klasa: "sitno", tekst: t("nalog.odjavljen") })
+              : el("button", { type: "button", klasa: "dugme drugo malo", tekst: t("nalog.odjavi"), naclick: function () { radnja("admin_odjavi_uredjaj", { p_id: u.id }); } }));
+        }),
+        el("h3", { tekst: t("admin.d.beleske") }),
+        el("div", { klasa: "red" }, beleska, el("button", { type: "button", klasa: "dugme drugo", tekst: t("admin.dodaj"), naclick: function () { if (beleska.value.trim()) radnja("admin_dodaj_belesku", { p_firma: firma, p_tekst: beleska.value }); } })),
+        (d.beleske || []).map(function (b) { return el("div", {}, el("div", { klasa: "sitno", tekst: kad(b.kada) + " · " + vr(b.ko) }), el("div", { tekst: b.tekst })); }));
+      var desno = el("div", { klasa: "kartica stack" },
+        el("h3", { tekst: t("admin.d.uplate") }),
+        tabela(["admin.kolona.kada", "admin.k.plan", "admin.kolona.iznos", "admin.kolona.status"], (d.uplate || []).map(function (p) {
+          return el("tr", {}, el("td", { tekst: kad(p.kada) }), el("td", { tekst: p.plan ? t("plan." + p.plan) : "—" }),
+            el("td", { tekst: p.iznos != null ? p.iznos + " " + vr(p.valuta) : "—" }), el("td", { tekst: vr(p.status) + (p.razlog ? " · " + p.razlog : "") }));
+        })),
+        el("h3", { tekst: t("admin.d.dogadjaji") }),
+        tabela(["admin.kolona.kada", "admin.kolona.vrsta", "admin.kolona.detalji"], (d.dogadjaji || []).map(function (e) {
+          return el("tr", {}, el("td", { tekst: kad(e.kada) }), el("td", { tekst: vr(e.vrsta) }), el("td", {}, el("pre", { tekst: e.detalji ? JSON.stringify(e.detalji) : "—" })));
+        })));
+      R.isprazni(sadrzaj).appendChild(el("div", { klasa: "stack" },
+        el("button", { type: "button", klasa: "veza", tekst: "← " + t("opste.nazad"), naclick: function () { izaberi("korisnici"); } }),
+        el("div", { klasa: "dva" }, levo, desno)));
+    }, function () {});
+  }
+
+  /* ——— GREŠKE ——— */
+  function greske(verzija) {
+    poziv("admin_greske", { p_verzija: verzija || null }).then(function (g) {
+      var k = R.isprazni(sadrzaj);
+      k.appendChild(el("h2", { tekst: t("admin.g.po-verziji") }));
+      if (!g.po_verziji.length) { k.appendChild(el("p", { tekst: t("admin.g.nema") })); return; }
+      k.appendChild(tabela(["admin.kolona.verzija", "admin.kolona.kanal", "admin.kolona.broj", "admin.kolona.kada"], g.po_verziji.map(function (x) {
+        return el("tr", { klasa: "klik", naclick: function () { greske(x.verzija); } }, el("td", { tekst: vr(x.verzija) }), el("td", { tekst: vr(x.kanal) }), el("td", { tekst: x.broj }), el("td", { tekst: kad(x.poslednja) }));
+      })));
+      k.appendChild(el("section", {}, el("h2", { tekst: t("admin.g.poslednje") + (verzija ? " · " + verzija : "") }),
+        g.poslednje.map(function (x) {
+          return el("div", { klasa: "kartica", stil: "margin-bottom:10px" },
+            el("div", { klasa: "sitno", tekst: kad(x.kada) + " · " + vr(x.verzija) + " · " + vr(x.kanal) + " · " + vr(x.os) + " · " + vr(x.izvor) + " · " + vr(x.oznaka) }),
+            el("b", { tekst: vr(x.greska) }), x.poruka_korisnika ? el("p", { tekst: x.poruka_korisnika }) : null, x.stek ? el("pre", { tekst: x.stek }) : null);
+        })));
+    }, function () {});
+  }
+
+  /* ——— IZDANJA ——— */
+  function izdanja() {
+    var k = R.isprazni(sadrzaj);
+    var levo = el("div", { klasa: "kartica stack" }, el("h2", { tekst: t("admin.i.izdanja") }), el("p", { tekst: t("opste.ucitava") }));
+    var desno = el("div", { klasa: "kartica stack" }, el("h2", { tekst: t("admin.i.korisnici") }));
+    k.appendChild(el("div", { klasa: "dva" }, levo, desno));
+    fetch("https://api.github.com/repos/" + R.P.izdanja + "/releases?per_page=30").then(function (r) { return r.ok ? r.json() : []; }, function () { return []; }).then(function (s) {
+      levo.removeChild(levo.lastChild);
+      var spisak = (s || []).filter(function (x) { return !x.draft; });
+      if (!spisak.length) { levo.appendChild(el("p", { tekst: t("admin.i.nema") })); return; }
+      levo.appendChild(tabela(["admin.kolona.verzija", "admin.kolona.kanal", "admin.kolona.kada"], spisak.map(function (x) {
+        return el("tr", {}, el("td", { tekst: String(x.tag_name || "").replace(/^v/, "") }), el("td", { tekst: t(x.prerelease ? "admin.i.kanal.probni" : "admin.i.kanal.stabilni") }), el("td", { tekst: R.datum(x.published_at) }));
+      })));
+    });
+    poziv("admin_verzije").then(function (v) {
+      if (!v.length) { desno.appendChild(el("p", { tekst: t("admin.i.nema") })); return; }
+      desno.appendChild(tabela(["admin.kolona.verzija", "admin.kolona.kanal", "admin.kolona.racunara", "admin.kolona.firmi"], v.map(function (x) {
+        return el("tr", {}, el("td", { tekst: vr(x.verzija) }), el("td", { tekst: vr(x.kanal) }), el("td", { tekst: x.racunara }), el("td", { tekst: x.firmi }));
+      })));
+    }, function () {});
+  }
+
+  /* ——— INFRA-4C: AI — potrošnja po firmi u mesecu, danas ukupno, ručna kvota (prazno = po planu) ——— */
+  function ai() {
+    poziv("admin_ai").then(function (a) {
+      var dolari = function (x) { return Number(x || 0).toFixed(2) + " $"; };
+      var kvote = Object.keys(a.kvote || {}).map(function (p) { return t("plan." + p) + " " + a.kvote[p]; }).join(" · ") || "—";
+      var b = function (k, v) { return el("div", { klasa: "kartica" }, el("div", { klasa: "sitno", tekst: t(k) }), el("div", { klasa: "broj", tekst: v })); };
+      R.isprazni(sadrzaj).appendChild(el("div", { klasa: "stack" },
+        el("div", { klasa: "kartice" },
+          b("admin.ai.danas", dolari(a.danas && a.danas.usd) + " · " + ((a.danas && a.danas.zahteva) || 0)),
+          b("admin.ai.minut", vr(a.zahteva_u_minutu)),
+          el("div", { klasa: "kartica" }, el("div", { klasa: "sitno", tekst: t("admin.ai.kvote") }), el("div", { tekst: kvote }))),
+        el("div", { klasa: "kartica stack" }, el("h2", { tekst: t("admin.ai.firme") + " · " + vr(a.mesec).slice(0, 7) }),
+          tabela(["admin.k.firma", "admin.k.plan", "admin.ai.poruke", "admin.ai.zahteva", "admin.ai.ulaz", "admin.ai.izlaz", "admin.ai.usd", "admin.ai.rucna"],
+            (a.firme || []).map(function (f) {
+              var polje = el("input", { type: "number", min: "0", value: f.ai_kvota === null || f.ai_kvota === undefined ? "" : String(f.ai_kvota) });
+              polje.placeholder = t("admin.ai.po-planu");
+              polje.style.width = "7em";
+              var sacuvaj = el("button", { type: "button", klasa: "dugme drugo malo", tekst: t("opste.sacuvaj"), naclick: function () {
+                var v = polje.value.trim();
+                poziv("admin_ai_kvota", { p_firma: f.firma_id, p_kvota: v === "" ? null : Number(v) }).then(function () { javi(t("admin.uradjeno"), "ok"); ai(); }, function () {});
+              } });
+              return el("tr", {}, el("td", { tekst: vr(f.naziv) }), el("td", { tekst: t("plan." + f.plan) }),
+                el("td", { tekst: f.poruke + " / " + vr(f.kvota) }), el("td", { tekst: String(f.zahteva) }),
+                el("td", { tekst: String(f.tokeni_ulaz) }), el("td", { tekst: String(f.tokeni_izlaz) }), el("td", { tekst: dolari(f.usd) }),
+                el("td", {}, el("div", { klasa: "red" }, polje, sacuvaj)));
+            })))));
+    }, function () {});
+  }
+
+  /* ——— INFRA-4D: BIBLIOTEKA — paketi na serveru i otprema nove verzije (fajl `<id>/<verzija>.json`, verzija iz fajla) ——— */
+  function heks(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join(""); }
+  function biblioteka() {
+    poziv("admin_paketi").then(function (lista) {
+      var fajl = el("input", { type: "file", accept: ".json,application/json" });
+      var oznaka = el("input", { placeholder: t("admin.b.id"), pattern: "[a-z0-9][a-z0-9-]{1,40}" });
+      var naziv = el("input", { placeholder: t("admin.b.naziv") });
+      var opis = el("input", { placeholder: t("admin.b.opis") });
+      var obavezan = el("input", { type: "checkbox" });
+      var kanal = el("select", {}, el("option", { value: "stabilni", tekst: t("admin.b.stabilni") }), el("option", { value: "probni", tekst: t("admin.b.probni") }));
+      var otpremi = function () {
+        var f = fajl.files && fajl.files[0];
+        var id = oznaka.value.trim();
+        if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(id)) { javi(t("admin.b.los-id"), "greska"); return; }
+        if (!f || !naziv.value.trim()) { javi(t("admin.b.los-fajl"), "greska"); return; }
+        f.arrayBuffer().then(function (bajtovi) {
+          var p = null;
+          try { p = JSON.parse(new TextDecoder().decode(bajtovi)); } catch (e) { p = null; }
+          if (!p || p.format !== "razrada-katalog-globalni" || !(p.verzija >= 1) || Math.floor(p.verzija) !== p.verzija || !Array.isArray(p.stavke)) {
+            javi(t("admin.b.los-fajl"), "greska"); return;
+          }
+          return crypto.subtle.digest("SHA-256", bajtovi).then(function (h) {
+            return R.otpremi("biblioteka", id + "/" + p.verzija + ".json", bajtovi, "application/json").then(function (o) {
+              if (!o.ok) { javi((o.j && (o.j.message || o.j.error)) || R.porukaGreske(o), "greska"); return; }
+              return poziv("admin_paket_upisi", { p_id: id, p_naziv: naziv.value.trim(), p_verzija: p.verzija, p_velicina: bajtovi.byteLength,
+                p_obavezan: obavezan.checked, p_kanal: kanal.value, p_opis: opis.value, p_otisak: heks(h) })
+                .then(function () { biblioteka(); javi(t("admin.b.otpremljeno", { id: id, verzija: p.verzija }), "ok"); });
+            });
+          });
+        }).catch(function () {});
+      };
+      R.isprazni(sadrzaj).appendChild(el("div", { klasa: "stack" },
+        el("div", { klasa: "kartica stack" }, el("h2", { tekst: t("admin.b.paketi") }),
+          lista.length ? tabela(["admin.b.id", "admin.b.naziv", "admin.b.verzija", "admin.b.velicina", "admin.b.obavezan", "admin.b.kanal", "admin.b.firmi", "admin.b.izmenjeno"],
+            lista.map(function (p) {
+              return el("tr", { title: vr(p.opis) }, el("td", { tekst: p.id }), el("td", { tekst: vr(p.naziv) }), el("td", { tekst: "v" + p.verzija }),
+                el("td", { tekst: (p.velicina / 1024).toFixed(1) + " KB" }), el("td", { tekst: p.obavezan ? "✓" : "—" }),
+                el("td", { tekst: t("admin.b." + p.kanal) }), el("td", { tekst: String(p.firmi) }), el("td", { tekst: kad(p.izmenjeno) }));
+            })) : el("p", { tekst: t("admin.b.nema") })),
+        el("div", { klasa: "kartica stack" }, el("h2", { tekst: t("admin.b.otpremi") }),
+          el("label", { klasa: "stack" }, el("span", { klasa: "sitno", tekst: t("admin.b.fajl") }), fajl),
+          el("div", { klasa: "red" }, oznaka, naziv), opis,
+          el("div", { klasa: "red" }, el("label", { klasa: "red" }, obavezan, el("span", { tekst: t("admin.b.obavezan") })), kanal),
+          el("button", { type: "button", klasa: "dugme", tekst: t("admin.b.otpremi"), naclick: otpremi }))));
+    }, function () {});
+  }
+
+  var STRANE = { pregled: pregled, korisnici: korisnici, greske: greske, izdanja: izdanja, ai: ai, biblioteka: biblioteka };
+  function izaberi(ime) {
+    javi("");
+    tabovi.querySelectorAll("button").forEach(function (b) { b.className = b.getAttribute("data-ime") === ime ? "aktivno" : ""; });
+    STRANE[ime]();
+  }
+  R.sesija().then(function (s) {
+    if (!s) return uPrijavu();
+    R.rpc("ja_sam_admin").then(function (r) {
+      if (r.status === 401) return uPrijavu();
+      if (r.j !== true) return zabranjeno();
+      Object.keys(STRANE).forEach(function (ime) {
+        tabovi.appendChild(el("button", { type: "button", "data-ime": ime, tekst: t("admin.tab." + ime), naclick: function () { izaberi(ime); } }));
+      });
+      tabovi.hidden = false;
+      izaberi("pregled");
+    }, greska);
+  });
+})();
+</script>
+</body>
+</html>

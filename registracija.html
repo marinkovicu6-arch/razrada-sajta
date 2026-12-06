@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<form class="kartica stack" id="forma" novalidate>
+  <h1 data-t="reg.naslov"></h1>
+  <label><span data-t="reg.firma"></span><input id="firma" autocomplete="organization" required maxlength="120"></label>
+  <label><span data-t="reg.mejl"></span><input id="mejl" type="email" autocomplete="email" required></label>
+  <label><span data-t="reg.lozinka"></span><input id="lozinka" type="password" autocomplete="new-password" required minlength="8"></label>
+  <label><span data-t="reg.lozinka2"></span><input id="lozinka2" type="password" autocomplete="new-password" required minlength="8"></label>
+  <div id="poruka" class="poruka" role="status"></div>
+  <button class="dugme" type="submit" id="dugme" data-t="reg.dugme"></button>
+  <a href="prijava.html" data-t="reg.ima-nalog"></a>
+</form>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("reg.naslov");
+  var f = document.getElementById("forma"), poruka = document.getElementById("poruka"), dugme = document.getElementById("dugme");
+  var javi = function (tekst, vrsta) { poruka.textContent = tekst; poruka.className = "poruka " + (vrsta || ""); };
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var firma = document.getElementById("firma").value.trim(), mejl = document.getElementById("mejl").value.trim();
+    var l1 = document.getElementById("lozinka").value, l2 = document.getElementById("lozinka2").value;
+    if (!firma) return javi(t("reg.firma-prazna"), "greska");
+    if (l1.length < 8) return javi(t("reg.kratka"), "greska");
+    if (l1 !== l2) return javi(t("reg.razlicite"), "greska");
+    dugme.disabled = true; javi(t("opste.ucitava"));
+    R.registracija(firma, mejl, l1).then(function (r) {
+      if (r.ok) { f.querySelectorAll("input").forEach(function (x) { x.disabled = true; }); javi(t("reg.poslato", { mejl: mejl }), "ok"); return; }
+      dugme.disabled = false; javi(R.porukaGreske(r), "greska");
+    }, function (g) { dugme.disabled = false; javi(R.porukaGreske(g), "greska"); });
+  });
+})();
+</script>
+</body>
+</html>

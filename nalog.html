@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main>
+<h1 data-t="nalog.naslov"></h1>
+<div id="poruka" class="poruka" role="status"></div>
+<div class="dva">
+  <div class="kartica stack" id="licenca"><p data-t="opste.ucitava"></p></div>
+  <div class="kartica stack" id="kupovina"><h2 data-t="nalog.kupovina"></h2><p data-t="opste.ucitava"></p></div>
+</div>
+<section class="kartica stack" id="uredjaji"><h2 data-t="nalog.uredjaji"></h2></section>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("nalog.naslov");
+  var poruka = document.getElementById("poruka");
+  var javi = function (tekst, vrsta) { poruka.textContent = tekst || ""; poruka.className = "poruka " + (vrsta || ""); };
+  var uPrijavu = function () { location.href = "prijava.html?dalje=nalog.html"; };
+  var lic = null;
+  var greska = function (g) { if (g && g.sesija) return uPrijavu(); javi(R.porukaGreske(g), "greska"); };
+  var polje = function (k, v) { return el("div", { klasa: "red" }, el("span", { klasa: "sitno", tekst: t(k) }), el("b", { tekst: v })); };
+
+  function crtajLicencu(firma, l) {
+    var k = R.isprazni(document.getElementById("licenca"));
+    k.appendChild(el("h2", { tekst: (firma && firma.naziv) || "—" }));
+    k.appendChild(polje("nalog.mejl", R.mejlSesije() || "—"));
+    k.appendChild(polje("nalog.plan", l && l.plan ? t("plan." + l.plan) : "—"));
+    k.appendChild(polje("nalog.vazi-do", l && l.plan === "trajna" ? "∞" : R.datum(l && l.vazi_do)));
+    if (l && l.plan === "trajna") k.appendChild(polje("nalog.odrzavanje-do", R.datum(l.odrzavanje_do)));
+    k.appendChild(polje("nalog.mesta", l && l.mesta != null ? String(l.mesta) : "—"));
+    if (l && l.blokirano) k.appendChild(el("p", { klasa: "poruka greska", tekst: t("nalog.blokiran", { razlog: l.razlog_blokade || "—" }) }));
+  }
+
+  function crtajUredjaje(spisak) {
+    var k = R.isprazni(document.getElementById("uredjaji"));
+    k.appendChild(el("h2", { tekst: t("nalog.uredjaji") }));
+    if (!spisak.length) { k.appendChild(el("p", { tekst: t("nalog.uredjaji-nema") })); return; }
+    spisak.forEach(function (u) {
+      k.appendChild(el("div", { klasa: "red" },
+        el("span", {}, el("b", { tekst: u.naziv || "—" }), el("span", { klasa: "sitno", tekst: " · " + (u.os || "—") + " · " + t("nalog.poslednja", { datum: R.datum(u.poslednja_prijava) }) })),
+        u.odjavljen ? el("span", { klasa: "sitno", tekst: t("nalog.odjavljen") })
+          : el("button", { type: "button", klasa: "dugme drugo malo", tekst: t("nalog.odjavi"), naclick: function (e) {
+              e.target.disabled = true;
+              R.rpc("odjavi_moj_uredjaj", { p_id: u.id }).then(function (r) { if (!r.ok) javi(R.porukaGreske(r), "greska"); ucitaj(); }, greska);
+            } })));
+    });
+  }
+
+  function crtajKupovinu() {
+    var k = R.isprazni(document.getElementById("kupovina"));
+    k.appendChild(el("h2", { tekst: t("nalog.kupovina") }));
+    var cekaj = el("p", { tekst: t("opste.ucitava") });
+    k.appendChild(cekaj);
+    R.edge("napravi-kupovinu", { cene: true }, true).then(function (r) {
+      k.removeChild(cekaj);
+      if (!r.ok || !r.j || !r.j.ok) { k.appendChild(el("p", { klasa: "poruka", tekst: R.porukaGreske(r) })); return; }
+      r.j.planovi.filter(function (p) { return lic && lic.plan === "trajna" ? p.plan === "odrzavanje" : p.plan !== "odrzavanje"; }).forEach(function (p) {
+        var moze = !!p.ok && !!p.cena;
+        k.appendChild(el("div", { klasa: "red", title: moze ? null : t("kupovina.razlog." + (p.razlog || "cena-nedostupna")) },
+          el("span", { tekst: t("plan." + p.plan) }),
+          el("b", { tekst: p.cena || "—" }),
+          el("button", { type: "button", klasa: "dugme malo", disabled: !moze, tekst: t("kupi." + p.plan), naclick: function (e) { kupi(p.plan, e.target); } })));
+      });
+      if (r.j.okruzenje === "sandbox") k.appendChild(el("p", { klasa: "sitno", tekst: t("nalog.probna-naplata") }));
+    }, greska);
+  }
+
+  function kupi(plan, dugme) {
+    dugme.disabled = true; javi(t("opste.ucitava"));
+    R.edge("napravi-kupovinu", { plan: plan }, true).then(function (r) {
+      if (r.ok && r.j && r.j.ok && /^https:\/\/\S+$/.test(r.j.url || "")) { location.href = r.j.url; return; }
+      dugme.disabled = false; javi(R.porukaGreske(r), "greska");
+    }, greska);
+  }
+
+  function ucitaj() {
+    Promise.all([R.rest("firme?select=naziv"), R.rest("licence?select=plan,vazi_do,odrzavanje_do,mesta,blokirano,razlog_blokade"),
+                 R.rest("uredjaji?select=id,naziv,os,poslednja_prijava,odjavljen&order=odjavljen.desc.nullsfirst,poslednja_prijava.desc.nullslast")])
+      .then(function (x) {
+        if (x.some(function (r) { return r.status === 401; })) return uPrijavu();
+        lic = (x[1].j || [])[0] || null;
+        crtajLicencu((x[0].j || [])[0], lic);
+        crtajUredjaje(Array.isArray(x[2].j) ? x[2].j : []);
+        crtajKupovinu();
+      }, greska);
+  }
+  R.sesija().then(function (s) { if (!s) uPrijavu(); else ucitaj(); });
+})();
+</script>
+</body>
+</html>

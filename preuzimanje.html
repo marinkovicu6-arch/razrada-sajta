@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main>
+<h1 data-t="preuzimanje.naslov"></h1>
+<p data-t="preuzimanje.opis"></p>
+<div class="dva" id="izdanja"><p data-t="opste.ucitava"></p></div>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("preuzimanje.naslov");
+  var kutija = document.getElementById("izdanja");
+  var mb = function (b) { return b ? (b / 1048576).toFixed(0) + " MB" : "—"; };
+  /* GitHub izdanja: stabilna = poslednje bez „pre-release", probna = poslednje „pre-release" */
+  fetch("https://api.github.com/repos/" + R.P.izdanja + "/releases?per_page=30", { headers: { accept: "application/vnd.github+json" } })
+    .then(function (r) { return r.ok ? r.json() : []; }, function () { return null; })
+    .then(function (spisak) {
+      R.isprazni(kutija);
+      if (spisak === null) { kutija.appendChild(el("p", { klasa: "poruka greska", tekst: t("opste.bez-veze") })); return; }
+      var izdanja = (spisak || []).filter(function (x) { return x && !x.draft; });
+      var stabilno = izdanja.filter(function (x) { return !x.prerelease; })[0];
+      var probno = izdanja.filter(function (x) { return x.prerelease; })[0];
+      [[stabilno, "preuzimanje.stabilna", null], [probno, "preuzimanje.probna", "preuzimanje.probna-opis"]].forEach(function (s) {
+        var iz = s[0];
+        var exe = iz ? (iz.assets || []).filter(function (a) { return /\.exe$/i.test(a.name || ""); })[0] : null;
+        var verzija = iz ? String(iz.tag_name || iz.name || "").replace(/^v/, "") : "";
+        kutija.appendChild(el("div", { klasa: "kartica stack" },
+          el("h2", { tekst: t(s[1]) }),
+          s[2] ? el("p", { tekst: t(s[2]) }) : null,
+          exe ? el("a", { klasa: "dugme", href: exe.browser_download_url, tekst: t("preuzimanje.dugme", { verzija: verzija }) }) : el("p", { tekst: t("preuzimanje.nema") }),
+          exe ? el("span", { klasa: "sitno", tekst: t("preuzimanje.objavljeno", { datum: R.datum(iz.published_at), velicina: mb(exe.size) }) }) : null));
+      });
+    });
+})();
+</script>
+</body>
+</html>

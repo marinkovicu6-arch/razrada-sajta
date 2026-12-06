@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA</title>
+<link rel="icon" href="ikona.svg" type="image/svg+xml">
+<link rel="stylesheet" href="stil.css">
+<script src="podesavanje.js"></script>
+<script src="tekstovi.js"></script>
+<script src="razrada.js"></script>
+</head>
+<body>
+<header id="zaglavlje"></header>
+<main class="uska">
+<div class="kartica stack">
+  <h1>RAZRADA</h1>
+  <p id="poruka" class="poruka" data-t="placanje.otvaram"></p>
+  <p id="proba" class="sitno" data-t="nalog.probna-naplata" hidden></p>
+</div>
+</main>
+<footer id="podnozje"></footer>
+<script>
+(function () {
+  var R = window.RAZRADA, el = R.el, t = R.t;
+  R.pokreni();
+  document.title = "RAZRADA — " + t("nalog.kupovina");
+  /* Paddle „default payment link": program ili Moj nalog otvaraju ovu stranu sa ?_ptxn=txn_…; Paddle.js sam otvara
+     naplatu za tu transakciju. Strana ne zna cenu, plan ni kupca. Licencu uključuje server (paddle-webhook). */
+  var poruka = document.getElementById("poruka");
+  var javi = function (k, vrsta) { poruka.textContent = t(k); poruka.className = "poruka " + (vrsta || ""); };
+  var token = String(R.P.paddleToken || "");
+  var txn = new URLSearchParams(location.search).get("_ptxn");
+  if (!/^(test|live)_[A-Za-z0-9]+$/.test(token)) { javi("placanje.nije-podeseno", "greska"); return; }
+  if (!/^txn_[a-z0-9]+$/.test(txn || "")) { javi("placanje.iz-programa"); return; }
+  var s = document.createElement("script");
+  s.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
+  s.onerror = function () { javi("placanje.ne-ucitava", "greska"); };
+  s.onload = function () {
+    if (token.indexOf("test_") === 0) { window.Paddle.Environment.set("sandbox"); document.getElementById("proba").hidden = false; }
+    window.Paddle.Initialize({
+      token: token,
+      eventCallback: function (d) {
+        if (!d || !d.name) return;
+        if (d.name === "checkout.loaded") javi("placanje.unesi");
+        else if (d.name === "checkout.completed") javi("placanje.placeno", "ok");
+        else if (d.name === "checkout.closed") { if (poruka.className.indexOf("ok") < 0) javi("placanje.zatvoreno"); }
+        else if (d.name === "checkout.error") javi("placanje.greska", "greska");
+      },
+    });
+  };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
