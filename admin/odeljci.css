@@ -1,0 +1,20 @@
+/* RAZRADA — admin panel, dodaci za odeljke (odeljci.js). Samo promenljive iz panel.css, bez novih boja. */
+/* stanje (učitavanje / prazno / greška) unutar panela: bez drugog okvira */
+.ugn>.panel{border:0;border-radius:0;background:none}
+/* kartica „Opasna zona" u redu kartica (klasa .dz iz dizajna inače crta okvir kutije) */
+.tabs button.dz{border:0;border-bottom:2px solid transparent;border-radius:0;padding:0 12px;margin:0;display:block;height:42px}
+.tabs button.dz.on{border-bottom-color:var(--bad)}
+.mu{color:var(--mut)}
+.mali{font-size:12px;color:var(--mut);font-weight:500}
+.prelom{white-space:pre-wrap;word-break:break-word;font-weight:400}
+.akc{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.lnk{text-align:left}button.lnk:hover,a.lnk:hover{text-decoration:underline}
+.stek{font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;background:var(--card);border-radius:9px;padding:10px;max-height:260px;overflow:auto;margin:0}
+.prevodi summary{cursor:pointer;font-weight:600;color:var(--acc)}
+.lista-izbora{max-height:300px;overflow:auto;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);padding:4px}
+.lista-izbora .chk span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.kvota{display:flex;align-items:center;gap:8px}.kvota .bar{width:110px;flex:none}
+.in.mini-in{width:110px;height:30px;text-align:right}
+.md footer{flex-wrap:wrap}
+@media(max-width:820px){.akc{justify-content:flex-start}.kvota .bar{width:70px}}
+@media(max-width:820px){main .panel{min-width:0;max-width:100%}}

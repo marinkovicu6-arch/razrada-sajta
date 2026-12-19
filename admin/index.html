@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="sr" data-koren="../" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAZRADA — Admin</title>
+<link rel="icon" href="../logo/RAZRADA-favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="../logo/RAZRADA-ikonica-sajt-180.png">
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="odeljci.css">
+<script src="../podesavanje.js"></script>
+<script src="../tekstovi.js"></script>
+<script src="../razrada.js"></script>
+<script src="jezgro.js"></script>
+<script src="odeljci.js"></script>
+<script src="biblioteka-panela.js"></script>
+</head>
+<body class="ulaz">
+<div class="ulazk" id="ulaz"><div class="sk" style="width:60%"></div><div class="sk" style="width:85%;margin-top:14px"></div></div>
+<div id="okvir" hidden>
+<div class="top">
+  <div class="brand"><span class="lg"><img class="lg-tamnu" src="../logo/RAZRADA-logo-za-tamnu-podlogu-bez-mota.svg" alt="RAZRADA"><img class="lg-svetlu" src="../logo/RAZRADA-logo-za-svetlu-podlogu-bez-mota.svg" alt="RAZRADA"></span><small>Admin</small></div>
+  <div class="search"><span id="lupa"></span>
+    <input id="q" placeholder="Pretraži firmu, ime, mejl ili šifru stavke…" aria-label="Pretraga" autocomplete="off"><div class="res" id="res"></div></div>
+  <span class="sp"></span>
+  <button class="tg" id="tema" aria-label="Svetla ili tamna tema"></button>
+  <div class="me"><button class="me" id="ja" aria-haspopup="true"><i id="jaSlovo">·</i><span id="jaIme">Admin</span></button><div class="meni" id="jaMeni"></div></div>
+</div>
+<nav class="side" id="side"></nav>
+<main id="main"></main>
+</div>
+<div class="mb" id="mb"><div class="md" id="md" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="tip" id="tip"></div>
+</body>
+</html>
