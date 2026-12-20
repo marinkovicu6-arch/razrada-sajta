@@ -212,6 +212,7 @@
   function crtajPregled(host, d) {
     var k = d.kpi || {}, n = d.dana || period, lv = d.levak || {};
     if (!Number(k.firmi) && !Number(lv.nalog)) { host.appendChild(A.prazno("Još nema podataka za pregled")); return; }
+    host.classList.add("pregled-telo"); // telefon: prvo „Traži tvoju pažnju", pa brojevi (telefon.css); računar isti
     var kupili = Number(k.kupili) || 0, istekla = Number(k.proba_istekla) || 0;
     var konv = kupili + istekla > 0 ? Math.round(kupili / (kupili + istekla) * 100) + "%" : "—";
     var aiJ = broj(k.ai_jedinice_meseca);
@@ -270,7 +271,7 @@
     if (Number(k.podrska_otvorenih)) red("warn", A.broj(k.podrska_otvorenih) + " " + mnozina(k.podrska_otvorenih, "zahtev podršci čeka", "zahteva podršci čekaju", "zahteva podršci čeka") + " odgovor", null, "greske");
     if (Number(k.sumnji)) red("bad", A.broj(k.sumnji) + " " + mnozina(k.sumnji, "sumnjiva aktivnost", "sumnjive aktivnosti", "sumnjivih aktivnosti") + " iz programa", null, "zastita");
     if (!paz.firstChild) paz.appendChild(el("div", null, el("span", { klasa: "dot ok" }), el("div", null, el("b", { tekst: "Ništa ne čeka" }), el("small", { tekst: "Kad nešto zatraži tvoju pažnju, pojaviće se ovde." }))));
-    host.appendChild(el("div", { klasa: "two mt" }, levak, el("div", { klasa: "panel" }, el("div", { klasa: "pt" }, "Traži tvoju pažnju"), paz)));
+    host.appendChild(el("div", { klasa: "two mt" }, levak, el("div", { klasa: "panel paznja" }, el("div", { klasa: "pt" }, "Traži tvoju pažnju"), paz)));
 
     /* po planu i po zemlji */
     var BOJA = { pro: "var(--acc)", projektovanje: "var(--vio)", cnc: "var(--ok)", proba: "var(--warn)", "istekle-blokirane": "var(--faint)" };
@@ -364,6 +365,11 @@
       el("div", null, el("h1", { tekst: f.naziv || "—" })), bdPlan(d.plan), bdStanje(d.stanje), d.probni_nalog ? A.bd("probni nalog", "warn") : null));
     var panel = el("div", { klasa: "panel" });
     main.appendChild(panel);
+    // telefon: najčešće radnje na dohvat palca, iznad donje trake (telefon.css; na računaru se ne vidi)
+    main.appendChild(el("div", { klasa: "palac" },
+      A.dugme("Licenca i plan", { klasa: "gh", na: function () { firmaSt.tab = "Licenca i plan"; nacrtaj(); } }),
+      dugmeBlokade(d, id)));
+    document.body.classList.add("ima-palac");
     function nacrtaj() {
       isprazni(panel);
       panel.appendChild(kartice(TABOVI_FIRME, firmaSt.tab, function (t) { firmaSt.tab = t; nacrtaj(); }));
@@ -623,16 +629,22 @@
     });
     t.appendChild(l);
   };
+  function jeBlokirana(d) { return d.stanje === "blokirana" || !!(d.licenca && d.licenca.blokirano); }
+  /** „Blokiraj" / „Odblokiraj" — isto dugme u Opasnoj zoni i u traci za palac na telefonu */
+  function dugmeBlokade(d, id) {
+    var blok = jeBlokirana(d), ime = (d.firma || {}).naziv || "";
+    return A.dugme(blok ? "Odblokiraj" : "Blokiraj", { klasa: "dg", na: function () {
+      if (blok) {
+        A.opasno({ naslov: "Odblokiraj firmu", tekst: "Firma „" + ime + "“ ponovo može da koristi program.", dugme: "Odblokiraj", uspeh: "Blokada je skinuta",
+          na: function (r) { return A.radnja("admin_odblokiraj", { p_firma: id }, r); }, posle: A.osvezi });
+      } else blokiraj(id, ime, A.osvezi);
+    } });
+  }
   KARTICA["Opasna zona"] = function (t, d, id) {
-    var blok = d.stanje === "blokirana" || !!(d.licenca && d.licenca.blokirano), ime = (d.firma || {}).naziv || "";
+    var blok = jeBlokirana(d);
     t.appendChild(el("div", { klasa: "dz" }, el("div", null, el("b", { tekst: blok ? "Odblokiraj firmu" : "Blokiraj firmu" }),
       el("small", { tekst: blok ? "Firma ponovo može da koristi program." : "Program prestaje da radi na svim njihovim računarima. Podaci ostaju." })),
-      A.dugme(blok ? "Odblokiraj" : "Blokiraj", { klasa: "dg", na: function () {
-        if (blok) {
-          A.opasno({ naslov: "Odblokiraj firmu", tekst: "Firma „" + ime + "“ ponovo može da koristi program.", dugme: "Odblokiraj", uspeh: "Blokada je skinuta",
-            na: function (r) { return A.radnja("admin_odblokiraj", { p_firma: id }, r); }, posle: A.osvezi });
-        } else blokiraj(id, ime, A.osvezi);
-      } })));
+      dugmeBlokade(d, id)));
     t.appendChild(el("div", { klasa: "dz" }, el("div", null, el("b", { tekst: "Obriši nalog" }), el("small", { tekst: "Briše firmu, članove i licencu. Ne može da se vrati." })),
       A.dugme("Obriši nalog", { klasa: "dg", uskoro: "Brisanje naloga iz panela još nije napravljeno" })));
   };

@@ -20,6 +20,29 @@
   var paket = null;      // preuzet sadržaj (ekran + most) — samo u memoriji ove strane
   var mostUcitan = null; // obećanje da je `RAZRADA_BIBLIOTEKA_PANELA` spreman
   var filter = "Svi";
+  /** tekstovi stanja ekrana Biblioteke (panel je samo na srpskom, van tabele programa — `jeRazvoj` u popisu tekstova) */
+  var TEKST = {
+    bezRadnika: "Ovaj pregledač ne može da prikaže ekran Biblioteke. Otvori panel u Chrome-u ili Edge-u.",
+    bezRadnikaNaslov: "Ekran Biblioteke se ne otvara u ovom pregledaču",
+    kopirajAdresu: "Kopiraj adresu",
+    adresaKopirana: "Adresa je kopirana — nalepi je u Chrome ili Edge",
+    adresaNijeKopirana: "Adresa nije kopirana — označi je i kopiraj ručno",
+    // telefon (20.12.2026)
+    naServeru: "na serveru",
+    traziStavku: "Traži po nazivu ili šifri…",
+    sve: "Sve", objavljene: "Objavljene", nacrti: "Nacrti",
+    nemaPogodaka: "Nijedna stavka ne odgovara pretrazi.",
+    prikaziJos: "Prikaži još",
+    uvozPriprema: "Pripremam uvoz…",
+    uvozBezEkrana: "Uvoz još ne može: ekran Biblioteke nije na serveru.",
+    izmenaNaPunom: "Mere, rupe, cene i ostale podatke stavke menjaš na punom ekranu Biblioteke (isti kao na računaru).",
+    punEkran: "Pun ekran",
+    otvoriNaPunom: "Otvori na punom ekranu",
+    sifra: "Šifra", kategorija: "Kategorija", stanje: "Stanje", verzija: "Verzija", komeIde: "Kome ide",
+    objavi: "Objavi", objavljeno: "Stavka je objavljena",
+    objaviTekst: "Firme kojima je stavka namenjena dobijaju je pri sledećem otvaranju programa. Projekti koji koriste staru verziju ostaju isti dok korisnik ne prihvati novu.",
+    firmeImaju: "firme imaju",
+  };
 
   /* ——— 1. ekran sa servera ——— */
   function storage(put, o) {
@@ -63,9 +86,16 @@
     mostUcitan.catch(function () { mostUcitan = null; });
     return mostUcitan;
   }
+  /**
+   * Uslužni radnik daje okviru fajlove ekrana. Neki pregledači ga nemaju ili ga odbiju iako `sw-panela.js` stiže (20.12.:
+   * pregledač u aplikaciji Claude — „An unknown error occurred when fetching the script"). Tada nema ekrana: jasna poruka
+   * i adresa za Chrome/Edge (`bezRadnikaEkran`), ne sirova greška pregledača.
+   */
+  function bezRadnika() { var g = new Error(TEKST.bezRadnika); g.bezRadnika = true; return g; }
   function radnik() {
-    if (!("serviceWorker" in navigator) || !window.caches) return Promise.reject(new Error("Ovaj pregledač ne može da prikaže ekran Biblioteke (nema uslužnog radnika). Otvori panel u Chrome, Edge ili Firefox."));
-    return navigator.serviceWorker.register("sw-panela.js", { scope: "./" }).then(function () { return navigator.serviceWorker.ready; });
+    if (!("serviceWorker" in navigator) || !window.caches) return Promise.reject(bezRadnika());
+    return navigator.serviceWorker.register("sw-panela.js", { scope: "./" })
+      .then(function () { return navigator.serviceWorker.ready; }, function () { throw bezRadnika(); });
   }
   var TIP = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
   function upisiFajlove(fajlovi) {
@@ -200,7 +230,7 @@
       st.stavke = stavke || [];
       st.poSifri = {};
       st.stavke.forEach(function (s) { st.poSifri[s.sifra] = s; });
-      crtajTraku();
+      if (st.telefon) crtajTelefon(); else crtajTraku();
     }, function () { /* traka ostaje do sledećeg pokušaja */ });
   }
 
@@ -208,7 +238,7 @@
   var drzanje = 0, pracenje = 0, prekiniDorade = null, prethodni = "pregled";
   window.addEventListener("admin:odeljak", function (e) {
     var ime = e.detail && e.detail.ime;
-    if (ime !== "biblioteka") { prethodni = ime || "pregled"; document.body.classList.remove("bib-ceo"); }
+    if (ime !== "biblioteka") { prethodni = ime || "pregled"; document.body.classList.remove("bib-ceo"); tel.pun = false; }
   });
   function drziMost(okvir, most) {
     clearInterval(drzanje);
@@ -317,12 +347,29 @@
   var PLANOVI = [["proba", "Proba (demo)"], ["projektovanje", "Lite"], ["pro", "Pro"], ["cnc", "Master"]];
   var IME_PLANA = { proba: "Proba", projektovanje: "Lite", pro: "Pro", cnc: "Master" };
   function imenaPlanova(niz) { return (niz || []).map(function (n) { return IME_PLANA[n] || n; }).join(" · "); }
-  function komeZnacka(s) {
-    if (s.osnovni) return znacka("Osnovni paket", "ok");
-    if ((s.planovi || []).length) return znacka(imenaPlanova(s.planovi) + (s.firmi ? " + " + s.firmi + (s.firmi === 1 ? " firma" : " firme") : ""), "info");
-    if (s.firmi) return znacka(s.firmi + (s.firmi === 1 ? " firma" : " firme"), "info");
-    return znacka("Nije dodeljeno", "mut");
+  /**
+   * VIŠI PLAN IMA SVE ŠTO IMA NIŽI (INFRA-14, Uroš 20.12.2026: „Da, viši ima sve"): Proba < Lite < Pro < Master. Stavka data
+   * jednom planu ide i svim višim; na serveru se pamti samo najniži (`infra14_m1_bib_planovi_nasledjivanje.sql`).
+   */
+  function redPlana(n) { for (var i = 0; i < PLANOVI.length; i++) if (PLANOVI[i][0] === n) return i; return -1; }
+  function najniziPlan(niz) {
+    var r = -1;
+    (niz || []).forEach(function (n) { var i = redPlana(n); if (i >= 0 && (r < 0 || i < r)) r = i; });
+    return r < 0 ? null : PLANOVI[r][0];
   }
+  /** svi planovi koji stavku dobijaju: najniži dodeljen i svi iznad njega */
+  function planoviSaVisim(niz) {
+    var n = najniziPlan(niz);
+    return n == null ? [] : PLANOVI.slice(redPlana(n)).map(function (p) { return p[0]; });
+  }
+  /** kome ide: [tekst, vrsta] — znacka (traka nad ekranom Biblioteke) ili A.bd (telefon, boje panela) */
+  function komeOpis(s) {
+    if (s.osnovni) return ["Osnovni paket", "ok"];
+    if ((s.planovi || []).length) return [imenaPlanova(planoviSaVisim(s.planovi)) + (s.firmi ? " + " + s.firmi + (s.firmi === 1 ? " firma" : " firme") : ""), "info"];
+    if (s.firmi) return [s.firmi + (s.firmi === 1 ? " firma" : " firme"), "info"];
+    return ["Nije dodeljeno", "mut"];
+  }
+  function komeZnacka(s) { var k = komeOpis(s); return znacka(k[0], k[1]); }
   /**
    * ŠTA STAVKA KORISTI (po šifri, kroz ceo lanac: kombinacija → komplet → artikli, sistem fioke → vodilice, materijal…).
    * Plan se daje stavci ZAJEDNO sa tim stavkama: firma koja dobije „Šarku standard" bez kompleta i artikala ne bi mogla da je
@@ -348,7 +395,7 @@
       { t: "Šifra", k: "sifra" }, { t: "Naziv", k: "naziv" }, { t: "Kategorija", k: "kategorija" }, { t: "Stanje", k: "stanje" },
       { t: "Verzija", k: "verzija" }, { t: "Objavljena verzija", v: function (r) { return r.objavljena == null ? "" : r.objavljena; } },
       { t: "Osnovni paket", v: function (r) { return r.osnovni ? "da" : "ne"; } }, { t: "Povučena", v: function (r) { return r.povucena ? "da" : "ne"; } },
-      { t: "Planovi", v: function (r) { return imenaPlanova(r.planovi); } },
+      { t: "Planovi", v: function (r) { return imenaPlanova(planoviSaVisim(r.planovi)); } },
       { t: "Firmi", k: "firmi" },
     ], st.stavke);
     A.toast("Excel je pripremljen");
@@ -511,7 +558,7 @@
         if (red.osnovni) telo.appendChild(el("p", { stil: "color:var(--mut);margin-bottom:6px", tekst: "Svi korisnici, kroz osnovni paket." }));
         if ((red.planovi || []).length && !red.osnovni) {
           var poPl = red.firmiPoPlanu || {};
-          telo.appendChild(el("p", { stil: "color:var(--mut);margin-bottom:6px", tekst: "Po planu: " + red.planovi.map(function (n) {
+          telo.appendChild(el("p", { stil: "color:var(--mut);margin-bottom:6px", tekst: "Po planu: " + planoviSaVisim(red.planovi).map(function (n) {
             var b = poPl[n] || 0; return IME_PLANA[n] + " (" + b + (b === 1 ? " firma" : " firmi") + ")"; }).join(", ") + "." }));
         }
         if (!prava.length && !red.osnovni && !(red.planovi || []).length) telo.appendChild(el("p", { stil: "color:var(--mut)", tekst: "Još niko. Stavka nije nikome dodeljena." }));
@@ -550,32 +597,37 @@
   }
   /** „Po planu": četiri prekidača; uključi = dodaj plan (bez razloga), isključi = skini (razlog, dnevnik) — zajedno sa onim što stavka koristi */
   function poPlanu(s, red, posle) {
-    var ima = {};
-    (red.planovi || []).forEach(function (n) { ima[n] = true; });
+    var najnizi = najniziPlan(red.planovi);
     var deo = zavisnosti(s);
     var saDelovima = el("input", { type: "checkbox", id: "plan-delovi" });
     saDelovima.checked = true;
     var kutija = el("div", { klasa: "panel pad", stil: "margin:8px 0 6px;padding:10px 12px" },
       el("b", { tekst: "Po planu" }), el("br"),
-      el("span", { stil: "font-size:12px;color:var(--mut)", tekst: "Firme tog plana dobijaju stavku pri sledećem otvaranju programa. Kad firma promeni plan, menja se i šta dobija; projekti ostaju isti." }));
+      el("span", { stil: "font-size:12px;color:var(--mut)", tekst: "Firme tog plana dobijaju stavku pri sledećem otvaranju programa. Viši plan dobija i sve iz nižeg. Kad firma promeni plan, menja se i šta dobija; projekti ostaju isti." }));
     var poPl = red.firmiPoPlanu || {};
     PLANOVI.forEach(function (p) {
       var nivo = p[0], broj = poPl[nivo] || 0;
+      var prekoNizeg = najnizi != null && redPlana(najnizi) < redPlana(nivo);
+      // viši plan od najnižeg dodeljenog: bez svoje kvačice, dobija stavku preko nižeg
       kutija.appendChild(el("div", { klasa: "prag", stil: "justify-content:space-between;margin-top:6px" },
         el("div", null, el("b", { tekst: p[1] }), el("span", { stil: "font-size:12px;color:var(--mut);margin-left:8px", tekst: broj + (broj === 1 ? " firma" : " firmi") + " danas" })),
-        A.prekidac(!!ima[nivo], function (da) {
+        prekoNizeg ? el("span", { klasa: "plan-preko", stil: "font-size:12px;color:var(--mut)", tekst: "uključeno preko nižeg (" + IME_PLANA[najnizi] + ")" }) :
+        A.prekidac(najnizi === nivo, function (da) {
           var ids = [s.id].concat(saDelovima.checked ? deo.map(function (x) { return x.id; }) : []);
           if (!da && ids.length > 1) {
             // deo koji koristi i neka DRUGA stavka ovog plana ostaje u planu (inače bi se njoj pokvario lanac)
             var ovde = {}, ostaju = {};
             ids.forEach(function (id) { ovde[id] = true; });
             st.stavke.forEach(function (y) {
-              if (ovde[y.id] || (y.planovi || []).indexOf(nivo) < 0) return;
+              // stavka u bilo kom planu ide do Mastera, pa joj treba deo i u ovom planu i iznad njega
+              if (ovde[y.id] || !(y.planovi || []).length) return;
               ostaju[y.id] = true;
               zavisnosti(y).forEach(function (z) { ostaju[z.id] = true; });
             });
             ids = ids.filter(function (id) { return id === s.id || !ostaju[id]; });
           }
+          var iznad = imenaPlanova(PLANOVI.slice(redPlana(nivo)).map(function (x) { return x[0]; })).split(" · ");
+          var planoviTekst = iznad.length > 1 ? iznad.slice(0, -1).join(", ") + " i " + iznad[iznad.length - 1] : iznad[0];
           var koliko = ids.length > 1 ? " (i " + (ids.length - 1) + (ids.length - 1 === 1 ? " stavka koju koristi)" : " stavki koje koristi)") : "";
           if (da) {
             return A.radnja("admin_bib_planovi_dodaj", { p_ids: ids, p_nivoi: [nivo] }).then(function () {
@@ -583,7 +635,7 @@
             }, function (g) { A.toast(g.message || String(g)); });
           }
           A.opasno({ naslov: "Skini iz plana " + IME_PLANA[nivo], dugme: "Skini", uspeh: "Skinuto iz plana " + IME_PLANA[nivo],
-            tekst: "„" + (s.naziv || s.sifra) + "\"" + koliko + " se skida firmama na planu " + IME_PLANA[nivo] + " pri sledećem otvaranju programa (osim ako je imaju po drugom osnovu). Projekti koji je koriste ostaju isti.",
+            tekst: "„" + (s.naziv || s.sifra) + "\"" + koliko + " se skida firmama na " + (iznad.length > 1 ? "planovima " : "planu ") + planoviTekst + " pri sledećem otvaranju programa (osim ako je imaju po drugom osnovu). Projekti koji je koriste ostaju isti.",
             na: function (razlog) { return A.radnja("admin_bib_planovi_skini", { p_ids: ids, p_nivoi: [nivo] }, razlog); },
             posle: function () { osveziStavke(); posle(); } });
         }, p[1])));
@@ -639,9 +691,100 @@
     return p;
   }
 
+  /* ——— 6b. TELEFON (20.12.2026) ———
+   * Pun ekran Biblioteke iz programa je širi od telefona (i traži uslužnog radnika). Na uskom ekranu je zato spisak stavki
+   * sa servera: pretraga, Sve / Objavljene / Nacrti, kartica stavke sa „Dodela", „Dodeli nalogu" i „Objavi", i „Uvoz iz
+   * Excela" (isti tok kao na računaru; kod uvoza se preuzima tek na dodir). Podaci stavke se menjaju na računaru.
+   */
+  var tel = { trazi: "", filter: "Svi", koliko: 60 };
+  function bezKvacica(x) { return String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "dj"); }
+  function otvoriTelefon(host, zahtev) {
+    var BP = st && st.BP ? st.BP : null;
+    traka = null;
+    document.body.classList.remove("bib-ceo");
+    A.ucitaj(host, function () { return A.rpc("admin_bib_sve"); }, function (stavke) {
+      st = { host: host, telefon: true, BP: BP, stavke: stavke || [], poSifri: {}, izabrana: null };
+      st.stavke.forEach(function (s) { st.poSifri[s.sifra] = s; });
+      crtajTelefon();
+      var trazena = zahtev && st.stavke.filter(function (s) { return s.id === zahtev.sifra || s.sifra === zahtev.sifra; })[0];
+      if (trazena) stavkaTelefon(trazena);
+    });
+  }
+  function crtajTelefon() {
+    var host = st && st.host;
+    if (!host || !host.isConnected) return;
+    isprazni(host);
+    var koren = el("div", { klasa: "bib-tel" });
+    koren.appendChild(A.zaglavlje("Biblioteka", brojStavki(st.stavke.length) + " " + TEKST.naServeru,
+      A.dugme("Uvoz iz Excela", { ikona: "up", na: uvozTelefon }),
+      A.dugme(TEKST.punEkran, { ikona: "biblioteka", na: function () { otvoriPun(null); } })));
+    var trazi = el("input", { klasa: "in", type: "search", placeholder: TEKST.traziStavku, "aria-label": TEKST.traziStavku, autocomplete: "off" });
+    trazi.value = tel.trazi;
+    koren.appendChild(el("div", { klasa: "tr" }, trazi));
+    koren.appendChild(A.segment([["Svi", TEKST.sve], ["Samo objavljene", TEKST.objavljene], ["Samo nacrti", TEKST.nacrti]], tel.filter,
+      function (f) { tel.filter = f; tel.koliko = 60; crtajTelefon(); }));
+    var lista = el("div", { klasa: "panel" });
+    koren.appendChild(lista);
+    function puni() {
+      isprazni(lista);
+      var q = bezKvacica(tel.trazi.trim()), f = filterStavki(tel.filter);
+      var nadjene = st.stavke.filter(function (s) { return f(s) && (!q || bezKvacica((s.naziv || "") + " " + s.sifra).indexOf(q) >= 0); });
+      if (!nadjene.length) { lista.appendChild(el("div", { klasa: "pad", stil: "color:var(--mut)", tekst: TEKST.nemaPogodaka })); return; }
+      nadjene.slice(0, tel.koliko).forEach(function (s) { lista.appendChild(redTelefon(s)); });
+      if (nadjene.length > tel.koliko) {
+        lista.appendChild(el("div", { klasa: "pad" }, A.dugme(TEKST.prikaziJos + " (" + A.broj(nadjene.length - tel.koliko) + ")", { klasa: "jos", na: function () { tel.koliko += 60; puni(); } })));
+      }
+    }
+    var sat = 0;
+    trazi.addEventListener("input", function () { clearTimeout(sat); sat = setTimeout(function () { tel.trazi = trazi.value; tel.koliko = 60; puni(); }, 200); });
+    puni();
+    host.appendChild(koren);
+  }
+  function znackaStanja(s) { return A.bd(STANJA[s.stanje] || s.stanje || "—", s.stanje === "objavljeno" ? "ok" : s.stanje === "provereno" ? "info" : "mut"); }
+  function komeBd(s) { var k = komeOpis(s); return A.bd(k[0], k[1]); }
+  function redTelefon(s) {
+    var opis = el("small", null, document.createTextNode(s.sifra + (s.kategorija ? " · " + s.kategorija : "")));
+    return el("button", { type: "button", klasa: "li", naclick: function () { stavkaTelefon(s); } },
+      el("div", { klasa: "nm" }, el("b", { tekst: s.naziv || s.sifra }), opis,
+        el("small", null, znackaStanja(s), komeBd(s), s.povucena ? A.bd("Povučena", "bad") : null)));
+  }
+  function stavkaTelefon(s) {
+    var objavljenaTekuca = s.objavljena != null && s.objavljena === s.verzija;
+    var radnje = el("div", { klasa: "radnje" },
+      A.dugme("Dodela", { klasa: "pri", na: function () { dodela(s); } }),
+      A.dugme("+ Dodeli nalogu", { na: function () { dodeliNalogu(s); } }),
+      !objavljenaTekuca && !s.povucena ? A.dugme(TEKST.objavi + " v" + s.verzija, { klasa: "gh", na: function () {
+        A.potvrdi({ naslov: TEKST.objavi + " v" + s.verzija, dugme: TEKST.objavi, uspeh: TEKST.objavljeno, tekst: TEKST.objaviTekst,
+          na: function () { return objavi(s.id, s.stanje); }, posle: function () { osveziStavke(); } });
+      } }) : null);
+    var telo = el("div", { klasa: "bib-stavka" },
+      A.kv([[TEKST.sifra, s.sifra], [TEKST.kategorija, s.kategorija], [TEKST.stanje, znackaStanja(s)],
+        [TEKST.verzija, "v" + s.verzija + (s.objavljena != null && !objavljenaTekuca ? " (" + TEKST.firmeImaju + " v" + s.objavljena + ")" : "")],
+        [TEKST.komeIde, komeBd(s)]]),
+      radnje,
+      el("p", { klasa: "note", stil: "margin-top:12px", tekst: TEKST.izmenaNaPunom }),
+      el("div", { klasa: "radnje" }, A.dugme(TEKST.otvoriNaPunom, { na: function () { A.zatvoriProzor(); otvoriPun({ sifra: s.sifra }); } })));
+    A.prozor({ naslov: s.naziv || s.sifra, telo: telo, dugmad: [{ tekst: "Zatvori" }] });
+  }
+  /** isti pun ekran Biblioteke kao na računaru (ništa se na telefonu ne izbacuje); „‹ Nazad" u njegovom zaglavlju vraća u panel */
+  function otvoriPun(zahtev) {
+    var host = st && st.host;
+    if (!host || !host.isConnected) return;
+    tel.pun = true;
+    otvoriSaStanjima(host, zahtev);
+  }
+  function uvozTelefon() {
+    if (!st) return;
+    if (st.BP) return uvozExcel();
+    A.toast(TEKST.uvozPriprema);
+    preuzmiEkran().then(ucitajMost).then(function (BP) { if (st) { st.BP = BP; uvozExcel(); } },
+      function (g) { A.toast(g && g.nemaEkrana ? TEKST.uvozBezEkrana : (g && g.message) || String(g)); });
+  }
+
   /* ——— 7. odeljak ——— */
   function otvori(host, zahtev) {
     if (!host || !host.isConnected) return;
+    if (A.telefon() && !tel.pun) return otvoriTelefon(host, zahtev);
     var stari = st;
     traka = null;
     A.ucitaj(host, pripremi, function (d) {
@@ -670,13 +813,41 @@
     return true;
   }
 
+  function bezRadnikaEkran(host) {
+    var adresa = el("input", { klasa: "in", readonly: "readonly", stil: "width:100%;max-width:520px;margin:10px 0 4px;text-align:center" });
+    adresa.value = location.href;
+    adresa.addEventListener("focus", function () { adresa.select(); });
+    isprazni(host).appendChild(el("div", { klasa: "panel" }, el("div", { klasa: "state er" }, el("i", null, A.ic("empty", 26)),
+      el("b", { tekst: TEKST.bezRadnikaNaslov }),
+      el("span", { tekst: TEKST.bezRadnika }),
+      adresa,
+      A.dugme(TEKST.kopirajAdresu, { klasa: "pri", na: function () {
+        var gotovo = function () { A.toast(TEKST.adresaKopirana); };
+        var rucno = function () { adresa.focus(); adresa.select(); A.toast(TEKST.adresaNijeKopirana); };
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(location.href).then(gotovo, rucno);
+          adresa.focus(); adresa.select();
+          return document.execCommand && document.execCommand("copy") ? gotovo() : rucno();
+        } catch (e) { rucno(); }
+      } }))));
+  }
+
+  /** otvori, uz posebna stanja: „nema ekrana" i „pregledač bez uslužnog radnika" (A.ucitaj inače crta opštu grešku) */
+  function otvoriSaStanjima(host, zahtev) {
+    var izvorno = pripremi;
+    pripremi = function () {
+      return izvorno().catch(function (g) {
+        if (g && g.nemaEkrana) setTimeout(function () { nemaEkranaIliGreska(host, g); }, 0);
+        else if (g && g.bezRadnika) setTimeout(function () { bezRadnikaEkran(host); }, 0);
+        throw g;
+      });
+    };
+    try { otvori(host, zahtev); } finally { pripremi = izvorno; }
+  }
+
   A.registruj("biblioteka", function (main, param) {
     var host = el("div");
     main.appendChild(host);
-    // A.ucitaj crta ekran greške; „nema ekrana" je posebno stanje sa objašnjenjem
-    var izvorno = pripremi;
-    pripremi = function () { return izvorno().catch(function (g) { if (g && g.nemaEkrana) { setTimeout(function () { nemaEkranaIliGreska(host, g); }, 0); } throw g; }); };
-    otvori(host, param ? { sifra: param } : null);
-    pripremi = izvorno;
+    otvoriSaStanjima(host, param ? { sifra: param } : null);
   });
 })();

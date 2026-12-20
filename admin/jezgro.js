@@ -23,6 +23,20 @@
   var KLJUC_AKTIVNOSTI = "razrada-admin-aktivnost";
   var KLJUC_TEME = "razrada-tema";
   var $ = function (id) { return document.getElementById(id); };
+  /** stalni tekstovi jezgra dodati za telefon (20.12.2026); panel je samo na srpskom */
+  var TEKST = {
+    vise: "Više",
+    sviOdeljci: "Svi odeljci",
+    tema: "Tema",
+    svetla: "Svetla",
+    tamna: "Tamna",
+    odjava: "Odjavi se",
+    glavniOdeljci: "Glavni odeljci",
+    kratko: { firme: "Firme", zahtevi: "Zahtevi" },
+  };
+  A.TEKST = TEKST;
+  /** uzak ekran (telefon, mali tablet): ista granica kao u panel.css / telefon.css */
+  A.telefon = function () { return !!(window.matchMedia && window.matchMedia("(max-width: 820px)").matches); };
 
   /* ——— ikonice (putanje iz dizajna; stalni tekst, ne podaci sa servera) ——— */
   var IK = {
@@ -52,6 +66,7 @@
     mesec: '<path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7Z"/>',
     zvezda: '<path d="m10 2.8 2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7Z"/>',
     katanac: '<rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/>',
+    vise: '<circle cx="4.5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.5" cy="10" r="1.4"/>',
   };
   var NS = "http://www.w3.org/2000/svg";
   var PARSER = new DOMParser();
@@ -125,9 +140,10 @@
     var tab = el("table", null, el("tr", null, kolone.map(function (k) { return el("th", { klasa: k.r ? "r" : null, tekst: k.t || "" }); })));
     redovi.forEach(function (red) {
       var tr = el("tr", { klasa: [o.naKlik ? "cl" : "", o.klasaReda ? o.klasaReda(red) : ""].join(" ").trim() || null });
-      kolone.forEach(function (k) {
+      kolone.forEach(function (k, i) {
         var v = k.f ? k.f(red) : red[k.k];
-        tr.appendChild(el("td", { klasa: [k.r ? "r" : "", k.m ? "mu" : ""].join(" ").trim() || null }, v === null || v === undefined || v === "" ? "—" : v));
+        // `data-t` = naziv kolone: na telefonu je red kartica, a svaka vrednost nosi svoj naziv (telefon.css)
+        tr.appendChild(el("td", { klasa: [i === 0 ? "prvi" : "", k.r ? "r" : "", k.m ? "mu" : ""].join(" ").trim() || null, "data-t": k.t || null }, v === null || v === undefined || v === "" ? "—" : v));
       });
       if (o.naKlik) tr.addEventListener("click", function (e) { if (e.target.closest("button,a,input,select,label")) return; o.naKlik(red); });
       tab.appendChild(tr);
@@ -522,6 +538,45 @@
       s.appendChild(el("button", { type: "button", klasa: "nav" + (on ? " on" : ""), naclick: function () { A.idi(n[0]); } },
         ic(n[0]), el("span", { tekst: n[1] }), z && z.broj ? el("b", { klasa: z.klasa || null, tekst: String(z.broj) }) : null));
     });
+    crtajDole(tekuci);
+  }
+  /**
+   * TELEFON (20.12.2026, Uroš: „verziju za telefon … da bude lepša i jednostavnija"): donja traka sa četiri glavna
+   * odeljka i „Više" (ostali odeljci, tema, odjava). Na računaru se ne vidi (telefon.css); leva traka ostaje ista.
+   */
+  var DOLE = ["pregled", "firme", "zahtevi", "biblioteka"];
+  function crtajDole(tekuci) {
+    var d = $("dole");
+    if (!d) return;
+    isprazni(d);
+    DOLE.forEach(function (ime) {
+      var n = NAV.filter(function (x) { return x[0] === ime; })[0];
+      var on = tekuci === ime || (tekuci === "firma" && ime === "firme");
+      var z = znacke[ime];
+      d.appendChild(el("button", { type: "button", klasa: on ? "on" : null, "aria-current": on ? "page" : null, naclick: function () { A.idi(ime); } },
+        ic(ime, 22), el("span", { tekst: TEKST.kratko[ime] || n[1] }), z && z.broj ? el("b", { klasa: z.klasa || null, tekst: String(z.broj) }) : null));
+    });
+    var uVise = tekuci && DOLE.indexOf(tekuci) < 0 && tekuci !== "firma";
+    var ostalo = 0;
+    Object.keys(znacke).forEach(function (k) { if (DOLE.indexOf(k) < 0) ostalo += Number(znacke[k] && znacke[k].broj) || 0; });
+    d.appendChild(el("button", { type: "button", klasa: uVise ? "on" : null, "aria-haspopup": "dialog", naclick: otvoriVise },
+      ic("vise", 22), el("span", { tekst: TEKST.vise }), ostalo ? el("b", { tekst: String(ostalo) }) : null));
+  }
+  function otvoriVise() {
+    var mreza = el("div", { klasa: "vise-mreza" });
+    NAV.forEach(function (n) {
+      if (DOLE.indexOf(n[0]) >= 0) return;
+      var z = znacke[n[0]];
+      mreza.appendChild(el("button", { type: "button", klasa: tekuci.ime === n[0] ? "on" : null, naclick: function () { A.zatvoriProzor(); A.idi(n[0]); } },
+        ic(n[0], 20), el("span", { tekst: n[1] }), z && z.broj ? el("b", { klasa: z.klasa || null, tekst: String(z.broj) }) : null));
+    });
+    var mejl = (A.ja && A.ja.mejl) || R.mejlSesije() || "";
+    var telo = el("div", null, mreza,
+      el("div", { klasa: "vise-red" }, el("span", { tekst: TEKST.tema }), el("span", { klasa: "sp" }),
+        A.segment([["svetla", TEKST.svetla], ["tamna", TEKST.tamna]], A.tema(), function (t) { A.tema(t); otvoriVise(); })),
+      el("div", { klasa: "vise-red" }, el("small", { klasa: "mali", tekst: mejl }), el("span", { klasa: "sp" }),
+        A.dugme(TEKST.odjava, { klasa: "dg", na: function () { A.zatvoriProzor(); A.odjava(); } })));
+    A.prozor({ naslov: TEKST.sviOdeljci, telo: telo, dugmad: [{ tekst: "Zatvori" }] });
   }
   A.osveziZnacke = function () {
     return A.rpc("admin_pregled_panela", { p_dana: 7 }).then(function (d) {
@@ -591,6 +646,7 @@
     var promena = tekuci.ime !== ime;
     if ($("mb").classList.contains("on")) A.zatvoriProzor();
     tekuci = { ime: ime, param: param };
+    document.body.classList.remove("ima-palac");
     crtajMeni(ime);
     var main = isprazni($("main"));
     main.scrollTop = 0;

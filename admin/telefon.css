@@ -1,0 +1,118 @@
+/*
+ * RAZRADA — admin panel na TELEFONU (20.12.2026, Uroš: „logo na prijavnom prozoru … verziju za telefon napravi da bude
+ * lepša i jednostavnija za korišćenje"). Samo promenljive iz panel.css, bez novih boja i paketa.
+ * Na računaru (šire od 820 px) ovde važi samo jedno: donja traka se ne vidi. Sve ostalo je u @media ispod.
+ */
+.dole,.palac{display:none}
+
+@media(max-width:820px){
+  /* ——— logo: ceo, čitljiv, u obe teme (tema bira sliku za svoju podlogu, panel.css) ——— */
+  .lg{width:auto;overflow:visible}
+  .top .lg img{height:24px;width:auto}
+
+  /* ——— prijava ——— */
+  body.ulaz{align-items:center;padding:20px 14px calc(20px + env(safe-area-inset-bottom))}
+  .ulazk{padding:26px 20px 22px;border-radius:20px}
+  .ulazk>.lg{justify-content:center;margin:2px 0 18px}
+  .ulazk>.lg img{height:42px;width:auto;max-width:100%}
+  .ulazk h1{font-size:20px;text-align:center;margin:0 0 6px}
+  .ulazk>p{text-align:center}
+  #ulaz input.in,.ulazk .in{height:48px;font-size:16px;border-radius:11px}
+  .ulazk .kod{height:56px;font-size:24px}
+  .ulazk .red .btn{min-height:48px}.ulazk .red .btn.pri{flex:1 1 100%}
+  .ulazk .red .sp{display:none}
+
+  /* ——— gornja traka: logo · tema · nalog, ispod pretraga celom širinom ——— */
+  body{grid-template-rows:auto minmax(0,1fr)}
+  .top{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"brand . tg me" "search search search search";gap:10px 8px;padding:10px 12px;flex-wrap:nowrap}
+  .top>.brand{grid-area:brand}.top>.search{grid-area:search;max-width:none;order:0}.top>.tg{grid-area:tg;order:0}.top>.me{grid-area:me;order:0}
+  .search input{height:44px;font-size:16px;border-radius:12px;padding-left:40px}.search>svg{left:13px;top:14px}
+  .res{top:50px;max-height:60dvh}.res button{min-height:44px}
+  .tg{width:64px;height:40px}.tg:after{top:3px;width:30px;height:34px}:root[data-theme="dark"] .tg:after{transform:translateX(28px)}
+  #ja{height:44px;padding:0 6px;border-radius:22px}.me i{width:32px;height:32px;font-size:13px}
+  .meni{top:50px}.meni button{min-height:44px}
+  .side{display:none}
+
+  /* ——— donja traka ——— */
+  .dole{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--side);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .dole button{position:relative;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;color:var(--mut);font-size:11px;font-weight:600;min-width:0}
+  .dole button span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dole button.on{color:var(--acc);background:var(--accbg)}
+  .dole b{position:absolute;top:3px;left:calc(50% + 5px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:10.5px;line-height:18px;text-align:center;background:var(--bad);color:#fff}
+  .dole b.i{background:var(--acc)}
+  body.ulaz .dole,body.bib-ceo .dole{display:none}
+  main{padding:14px 12px calc(84px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(80px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px)}
+
+  /* ——— „Više" ——— */
+  .vise-mreza{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .vise-mreza button{position:relative;display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 12px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);font-weight:600;text-align:left;color:var(--ink)}
+  .vise-mreza button svg{color:var(--mut)}.vise-mreza button.on{background:var(--accbg);color:var(--acc)}.vise-mreza button.on svg{color:var(--acc)}
+  .vise-mreza b{margin-left:auto;font-size:11px;min-width:20px;text-align:center;padding:1px 6px;border-radius:20px;background:var(--badbg);color:var(--bad)}.vise-mreza b.i{background:var(--accbg);color:var(--acc)}
+  .vise-red{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-weight:600}
+  .vise-red .mali{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* ——— veliki dodiri (najmanje 44 px) ——— */
+  .btn,.btn.sm{height:auto;min-height:44px;padding:0 14px;font-size:13.5px;border-radius:11px}
+  .in,select.in{height:44px;font-size:16px;border-radius:11px}textarea.in{font-size:16px}
+  .seg{max-width:100%;overflow-x:auto}.seg button{height:38px;padding:0 12px}
+  .tabs button{height:48px}
+  .tabs{scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+  .big{flex-wrap:wrap}.big b{white-space:nowrap}
+  .crumb{height:44px;padding:0 12px}
+  .x{width:44px;height:44px}
+  .tgl{width:48px;height:30px}.tgl:after{width:26px;height:26px}.tgl.on:after{transform:translateX(18px)}
+  .chk{min-height:44px}.chk input{width:20px;height:20px}
+  .kpi{min-height:76px}
+
+  /* ——— zaglavlje odeljka ——— */
+  .ph{gap:10px;margin-bottom:12px}.ph h1{font-size:19px}.ph>.sp{display:none}
+  .ph>.btn{flex:1 1 auto}
+
+  /* ——— tabela → kartice (svaka vrednost nosi naziv kolone, `data-t`) ——— */
+  .tw{overflow:visible}
+  .tw table,.tw tbody,.tw tr,.tw td{display:block;width:100%}
+  .tw th,.tw tr:not(:has(td)){display:none}
+  .tw tr{padding:12px 14px;border-bottom:1px solid var(--line)}.tw tr:last-child{border-bottom:0}
+  .tw td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 0;border:0;text-align:right;min-height:28px}
+  .tw td:before{content:attr(data-t);color:var(--mut);font-size:12px;font-weight:500;text-align:left;flex:none;max-width:45%}
+  .tw td.prvi{display:block;text-align:left;font-size:14.5px;padding:0 0 6px}.tw td.prvi:before{content:none}
+  .tw tr.cl{cursor:pointer}.tw tr.cl:active{background:var(--card)}tr.cl:hover td{background:none}
+  .tw td .akc{justify-content:flex-end}
+  .tools{padding:10px 12px}.tools>*{flex:1 1 140px}
+
+  /* ——— kartica firme: polja jedno ispod drugog, radnje palcem ——— */
+  .kv{grid-template-columns:1fr;gap:2px}.kv dd{margin-bottom:10px}
+  .tabs{position:sticky;top:-14px;z-index:3;background:var(--panel);border-radius:14px 14px 0 0}
+  .dz{flex-direction:column;align-items:stretch;gap:10px}.dz .btn{width:100%}
+  body.ima-palac .palac{display:flex;gap:8px;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:25;padding:10px 12px;background:var(--side);border-top:1px solid var(--line)}
+  .palac .btn{flex:1 1 0;min-height:46px}
+  body.ima-palac main{padding-bottom:calc(152px + env(safe-area-inset-bottom))}
+
+  /* ——— Pregled: prvo ono što traži pažnju, pa ključni brojevi, ostalo ispod ——— */
+  .pregled-telo{display:flex;flex-direction:column;gap:12px}
+  .pregled-telo>.two{display:contents}
+  .pregled-telo>.mt,.pregled-telo .mt{margin-top:0}
+  .pregled-telo>.paznja,.pregled-telo>.two>.paznja{order:-2}
+  .pregled-telo>.kpis{order:-1;margin:0}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:11px 12px}.kpi b{font-size:21px}
+  .list>div{padding:12px 14px;min-height:56px}.list>div .btn{flex:none}
+  .fn>div{grid-template-columns:96px 1fr 70px}
+
+  /* ——— prozor = list odozdo; dugmad dole, na dohvat palca ——— */
+  .mb{align-items:flex-end;padding:0}
+  .md,.md.wide{width:100%;max-width:100%;max-height:92dvh;border-radius:20px 20px 0 0;border-bottom:0;display:flex;flex-direction:column;overflow:hidden}
+  .md header{padding:8px 8px 8px 16px;flex:none}
+  .md .bdy{flex:1;min-height:0;overflow:auto;padding:14px 16px}
+  .md footer{flex:none;padding:10px 12px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  .md footer .btn{flex:1 1 0;min-height:48px}
+
+  /* ——— Biblioteka na telefonu (spisak sa servera, biblioteka-panela.js) ——— */
+  .bib-tel .tr{display:flex;gap:8px;margin-bottom:10px}.bib-tel .tr .in{flex:1}
+  .bib-tel .seg{margin-bottom:10px}
+  .bib-tel .li{min-height:64px;border-bottom:1px solid var(--line)}
+  .bib-tel .li .nm b{white-space:normal}
+  .bib-tel .jos{width:100%;margin:10px 0}
+  .bib-stavka .kv{margin-bottom:6px}
+  .bib-stavka .radnje{display:flex;flex-direction:column;gap:8px;margin-top:12px}.bib-stavka .radnje .btn{width:100%}
+}
