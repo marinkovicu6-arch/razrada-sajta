@@ -942,5 +942,18 @@ button.shot{cursor:zoom-in;font:inherit}
   var c=d.getElementById('cmpx');if(c){var r=c.querySelector('input');r.addEventListener('input',function(){c.style.setProperty('--x',r.value+'%')})}
 })();
 </script>
+<script>
+(function(){
+  var repo=window.RZ_IZDANJA;if(!repo)return;
+  try{fetch('https://api.github.com/repos/'+repo+'/releases/latest').then(function(r){return r.ok?r.json():null}).then(function(j){
+    if(!j||!j.assets)return;
+    var a=j.assets.filter(function(x){return /\.exe$/i.test(x.name)})[0];if(!a)return;
+    window.RZ_DOWNLOAD=a.browser_download_url;
+    var v=String(j.tag_name||'').replace(/^v/i,'');if(!/^\d+(\.\d+){1,3}$/.test(v))return;
+    var T=window.RZ_I18N||{};Object.keys(T).forEach(function(l){if(T[l]['132'])T[l]['132']=T[l]['132'].replace(/\d+\.\d+\.\d+/,v)});
+    var cur=T[document.documentElement.lang]||T.sr;[].forEach.call(document.querySelectorAll('[data-i="132"]'),function(e){if(cur&&cur['132'])e.textContent=cur['132']});
+  }).catch(function(){})}catch(e){}
+})();
+</script>
 </body>
 </html>
