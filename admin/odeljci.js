@@ -728,17 +728,50 @@
   function zahtevStanje(z, stanje, odgovor, stavka) {
     return A.radnja("admin_bib_zahtev", { p_id: z.id, p_stanje: stanje, p_odgovor: odgovor || null, p_stavka: stavka || null });
   }
+  /* ——— INFRA-15: odgovor kupcu mejlom (red na serveru → Edge `mejlovi`, Resend; adresa: vlasnik firme / pošiljalac poruke) ——— */
+  function stanjeMejla(m) {
+    if (!m) return null;
+    if (m.poslato) return el("span", null, A.bd("mejl poslat", "ok"), " ", sitno(A.vreme(m.poslato) + " · " + (m.kome || "")));
+    if (m.greska) return el("span", null, A.bd("mejl nije prošao", "bad"), " ", sitno(m.greska));
+    return el("span", null, A.bd("mejl čeka slanje", "warn"), " ", sitno(m.kome || ""));
+  }
+  /** upiše odgovor u red i odmah pokuša slanje; vraća rečenicu za poruku na dnu (bez ključa mejl čeka u redu) */
+  function posaljiMejlKupcu(args) {
+    return A.radnja("admin_mejl_kupcu", args).then(function (r) {
+      var kome = (r && r.kome) || "";
+      return R.edge("mejlovi", { radnja: "posalji" }, true).then(function (x) { return (x && x.j) || {}; }, function () { return {}; }).then(function (j) {
+        if (j.ok && j.poslato) return "Mejl je poslat na " + kome;
+        if (j.razlog === "nema-kljuca") return "Mejl čeka u redu: slanje mejlova još nije uključeno na serveru";
+        return "Mejl je u redu za slanje na " + kome;
+      });
+    });
+  }
+  function kvacicaMejla(adresa) {
+    var c = el("input", { type: "checkbox" }); c.checked = !!adresa; c.disabled = !adresa;
+    var l = el("label", { klasa: "chk", stil: "margin-top:12px" }, c, adresa ? "Javi kupcu i mejlom (" + adresa + ")" : "Javi kupcu i mejlom: nema adrese");
+    return { cvor: l, da: function () { return c.checked && !c.disabled; } };
+  }
+  /** slika uz zahtev: kratko potpisan link iz privatnog skladišta (60 s), traži se pod admin sesijom sa kodom */
   function ucitajSliku(put, mesto) {
+    var ne = function () { isprazni(mesto).appendChild(document.createTextNode("Slika nije učitana.")); };
     R.sesija().then(function (s) {
       if (!s) throw new Error("sesija");
       var p = String(put).split("/").map(encodeURIComponent).join("/");
-      return fetch(R.P.supabase + "/storage/v1/object/authenticated/biblioteka-zahtevi/" + p, { headers: { apikey: R.P.javniKljuc, authorization: "Bearer " + s } });
-    }).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then(function (b) {
-      var u = URL.createObjectURL(b);
-      var img = el("img", { src: u, alt: "Slika uz zahtev", stil: "max-width:100%;max-height:340px;border-radius:10px;display:block" });
-      img.addEventListener("load", function () { URL.revokeObjectURL(u); });
-      img.addEventListener("error", function () { URL.revokeObjectURL(u); isprazni(mesto).appendChild(document.createTextNode("Slika nije učitana.")); });
+      return fetch(R.P.supabase + "/storage/v1/object/sign/biblioteka-zahtevi/" + p, { method: "POST",
+        headers: { apikey: R.P.javniKljuc, authorization: "Bearer " + s, "content-type": "application/json" }, body: JSON.stringify({ expiresIn: 60 }) });
+    }).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(function (j) {
+      var u = j && (j.signedURL || j.signedUrl);
+      if (!u || !/^\/object\/sign\//.test(u)) throw new Error("link");
+      var img = el("img", { src: R.P.supabase + "/storage/v1" + u, alt: "Slika uz zahtev", stil: "max-width:100%;max-height:340px;border-radius:10px;display:block" });
+      img.addEventListener("error", ne);
       isprazni(mesto).appendChild(img);
+    }).catch(ne);
+  }
+  /** slika uz poruku podršci (čuva se u bazi): samo admin sa kodom, kroz `admin_podrska_slika` */
+  function ucitajSlikuPodrske(id, mesto) {
+    A.rpc("admin_podrska_slika", { p_id: id }).then(function (j) {
+      if (!j || !j.base64 || !/^image\/(png|jpeg)$/.test(j.vrsta)) throw new Error("slika");
+      isprazni(mesto).appendChild(el("img", { src: "data:" + j.vrsta + ";base64," + j.base64, alt: "Slika uz poruku", stil: "max-width:100%;max-height:340px;border-radius:10px;display:block" }));
     }).catch(function () { isprazni(mesto).appendChild(document.createTextNode("Slika nije učitana.")); });
   }
   function otvoriZahtev(z, posle) {
@@ -747,32 +780,47 @@
       var otvoren = z.stanje === "novo" || z.stanje === "u-radu";
       var telo = A.kv([["Firma", vezaFirme(z.firma, z.firmaNaziv)], ["Kategorija", katNaziv(km, z.kategorija)], ["Datum", A.vreme(z.napravljeno)],
         ["Stanje", bdZahtev(z.stanje)], ["Opis", el("span", { klasa: "prelom", tekst: z.opis || "—" })], ["Link", bezbedanLink(z.link) || "nema"], ["Slika", slika],
-        z.odgovor ? ["Odgovor", el("span", { klasa: "prelom", tekst: z.odgovor })] : null, z.stavka ? ["Stavka", "dodeljena"] : null]);
+        z.odgovor ? ["Odgovor", el("span", { klasa: "prelom", tekst: z.odgovor })] : null, z.stavka ? ["Stavka", "dodeljena"] : null,
+        !otvoren ? ["Kupac video", z.kupacVideo ? A.vreme(z.kupacVideo) : "još nije (vidi pri sledećem usklađivanju)"] : null,
+        z.mejl ? ["Mejl kupcu", stanjeMejla(z.mejl)] : null]);
+      var mejl = kvacicaMejla(z.mejlKupca);
+      if (otvoren) telo = el("div", null, telo, mejl.cvor);
       var gotovo = function (poruka) { A.toast(poruka); A.osveziZnacke(); if (posle) posle(); };
       var dugmad = [];
       if (otvoren) {
-        dugmad.push({ tekst: "Odbij uz poruku", klasa: "dg", na: function () { odbijZahtev(z, posle); return false; } });
+        dugmad.push({ tekst: "Odbij uz poruku", klasa: "dg", na: function () { odbijZahtev(z, posle, mejl.da()); return false; } });
         if (z.stanje === "novo") dugmad.push({ tekst: "U radu", na: function () { return zahtevStanje(z, "u-radu").then(function () { gotovo("Zahtev je u radu"); }); } });
         dugmad.push({ tekst: "Dodeli postojeću stavku", na: function () {
           izborStavke({ naslov: "Dodeli postojeću stavku", napomena: "Firma „" + (z.firmaNaziv || "") + "“ će je videti pri sledećem otvaranju programa, u pravoj kategoriji i već podešenu.",
             uspeh: "Stavka je dodeljena, zahtev je rešen", na: function (s) {
-              return A.radnja("admin_bib_dodeli", { p_id: s.id, p_firma: z.firma }).then(function () { return zahtevStanje(z, "reseno", null, s.id); });
+              var saMejlom = mejl.da();
+              return A.radnja("admin_bib_dodeli", { p_id: s.id, p_firma: z.firma }).then(function () { return zahtevStanje(z, "reseno", null, s.id); })
+                .then(function () { if (saMejlom) return posaljiMejlKupcu({ p_zahtev: z.id }).then(A.toast, javiGresku); });
             }, posle: function () { A.osveziZnacke(); if (posle) posle(); } });
           return false;
         } });
         dugmad.push({ tekst: "Napravi stavku iz zahteva", klasa: "pri", na: function () {
           return zahtevStanje(z, "u-radu").then(function () { A.toast("Zahtev je u radu. Napravi stavku u Biblioteci."); A.osveziZnacke(); A.idi("biblioteka"); });
         } });
-      } else dugmad.push({ tekst: "Zatvori" });
+      } else {
+        dugmad.push({ tekst: "Zatvori" });
+        if (z.mejlKupca) dugmad.push({ tekst: z.mejl && z.mejl.poslato ? "Pošalji mejl ponovo" : "Pošalji odgovor mejlom", klasa: "pri", na: function () {
+          return posaljiMejlKupcu({ p_zahtev: z.id }).then(function (poruka) { A.toast(poruka); if (posle) posle(); });
+        } });
+      }
       A.prozor({ naslov: "Zahtev: " + (z.sta || ""), telo: telo, dugmad: dugmad, sirok: true });
       if (z.slika) ucitajSliku(z.slika, slika);
     });
   }
-  function odbijZahtev(z, posle) {
+  function odbijZahtev(z, posle, saMejlom) {
     var p = tekstPolje("", { rows: "4", maxlength: "2000", placeholder: "Objasni kratko zašto ne možemo…" });
-    A.prozor({ naslov: "Odbij zahtev", telo: el("div", null, polje("Poruka kupcu", p, true)), dugmad: [{ tekst: "Odustani" }, { tekst: "Odbij", klasa: "dg", na: function () {
+    A.prozor({ naslov: "Odbij zahtev", telo: el("div", null, polje("Poruka kupcu", p, true),
+      napomena(saMejlom ? "Kupac poruku vidi u programu i dobija je mejlom." : "Kupac poruku vidi u programu, pri sledećem usklađivanju.")),
+      dugmad: [{ tekst: "Odustani" }, { tekst: "Odbij", klasa: "dg", na: function () {
       var t = p.value.trim(); if (t.length < 3) throw new Error("Upiši poruku (bar 3 znaka).");
-      return zahtevStanje(z, "odbijeno", t).then(function () { A.toast("Zahtev je odbijen"); A.osveziZnacke(); if (posle) posle(); });
+      return zahtevStanje(z, "odbijeno", t).then(function () {
+        return saMejlom ? posaljiMejlKupcu({ p_zahtev: z.id }).then(function (m) { return "Zahtev je odbijen. " + m; }, function (g) { return "Zahtev je odbijen, mejl nije upisan: " + g.message; }) : "Zahtev je odbijen";
+      }).then(function (poruka) { A.toast(poruka); A.osveziZnacke(); if (posle) posle(); });
     } }] });
   }
 
@@ -1044,16 +1092,47 @@
     if (z.reseno) dug.push({ tekst: "Ponovo otvori", na: function () {
       return A.radnja("admin_podrska_resi", { p_id: z.id, p_odgovor: null, p_reseno: false }).then(function () { A.toast("Zahtev je ponovo otvoren"); A.osveziZnacke(); A.osvezi(); });
     } });
+    var mejl = kvacicaMejla(z.adresa);
     dug.push({ tekst: "Sačuvaj odgovor i označi rešeno", klasa: "pri", na: function () {
-      return A.radnja("admin_podrska_resi", { p_id: z.id, p_odgovor: odg.value.trim() || null, p_reseno: true }).then(function () { A.toast("Zahtev je rešen"); A.osveziZnacke(); A.osvezi(); });
+      var tekst = odg.value.trim() || null, saMejlom = mejl.da();
+      if (saMejlom && !tekst) throw new Error("Za mejl upiši odgovor.");
+      return A.radnja("admin_podrska_resi", { p_id: z.id, p_odgovor: tekst, p_reseno: true }).then(function () {
+        return saMejlom ? posaljiMejlKupcu({ p_podrska: z.id }).then(function (m) { return "Zahtev je rešen. " + m; }, function (g) { return "Zahtev je rešen, mejl nije upisan: " + g.message; }) : "Zahtev je rešen";
+      }).then(function (poruka) { A.toast(poruka); A.osveziZnacke(); A.osvezi(); });
     } });
+    var slika = z.ima_sliku ? el("div", null, el("div", { klasa: "sk", stil: "width:160px;height:100px" })) : "nema";
     A.prozor({ naslov: "Zahtev podršci", sirok: true, dugmad: dug, telo: el("div", null,
       el("p", { klasa: "mu", stil: "margin-bottom:6px", tekst: [z.firma, z.mejl, A.vreme(z.kada)].filter(Boolean).join(" · ") }),
       el("p", { klasa: "prelom", stil: "margin-bottom:14px;font-weight:600", tekst: z.opis || "—" }),
-      A.kv([["Verzija", z.verzija], ["Sistem", z.os], ["Slika", z.ima_sliku ? "priložena (prikaz u panelu: Uskoro)" : "nema"],
-        z.odgovoreno ? ["Odgovoreno", A.vreme(z.odgovoreno)] : null]),
-      el("div", { stil: "margin-top:14px" }, polje("Tvoj odgovor", odg, true)),
-      napomena("Slanje odgovora mejlom: Uskoro. Odgovor se čuva ovde; kupcu ga za sada šalješ sam" + (z.mejl ? " na " + z.mejl : "") + ".")) });
+      A.kv([["Verzija", z.verzija], ["Sistem", z.os], ["Slika", slika],
+        z.odgovoreno ? ["Odgovoreno", A.vreme(z.odgovoreno)] : null, z.poslatMejl ? ["Mejl kupcu", stanjeMejla(z.poslatMejl)] : null]),
+      el("div", { stil: "margin-top:14px" }, polje("Tvoj odgovor", odg, true)), mejl.cvor) });
+    if (z.ima_sliku) ucitajSlikuPodrske(z.id, slika);
+  }
+
+  /**
+   * INFRA-15: MEJL MENI — zbirni mejl adminu (nov zahtev za Biblioteku, greška iz programa, poruka podršci, uplata uspela /
+   * nije prošla), najviše jedan na 15 minuta, na adresu ovog admina. Prekidač važi samo za njega.
+   */
+  function crtajMejlMeni(host) {
+    A.ucitaj(host, function () {
+      return Promise.all([A.rpc("admin_mejl_stanje"), R.edge("mejlovi", { radnja: "stanje" }, true).then(function (x) { return (x && x.j) || {}; }, function () { return {}; })]);
+    }, function (x) {
+      var s = x[0] || {}, kljuc = x[1] && x[1].ok ? !!x[1].kljuc : null;
+      var opis = el("small", { stil: "display:block", tekst: "Nov zahtev za Biblioteku, greška iz programa, poruka podršci, uplata uspela ili nije prošla — najviše jedan zbirni mejl na 15 minuta" + (s.adresa ? ", na " + s.adresa : "") + "." });
+      var prek = A.prekidac(!!s.ukljuceno, function (da, b) {
+        b.disabled = true;
+        A.radnja("admin_mejl_meni", { p_ukljuceno: da }).then(function () {
+          b.classList.toggle("on", da); b.setAttribute("aria-pressed", da ? "true" : "false");
+          A.toast(da ? "Mejlovi tebi su uključeni" : "Mejlovi tebi su isključeni");
+        }, javiGresku).then(function () { b.disabled = false; });
+      }, "Mejl meni");
+      var red = [s.na_cekanju ? A.bd("na čekanju: " + A.broj(s.na_cekanju), "warn") : null, s.poslednje_slanje ? sitno(" poslednji poslat " + A.pre(s.poslednje_slanje)) : null];
+      host.appendChild(el("div", { klasa: "panel" }, el("div", { klasa: "fr", stil: "padding:14px 16px;gap:12px" },
+        el("div", { stil: "flex:1;min-width:0" }, el("b", { tekst: "Mejl meni" }), opis, el("div", { stil: "margin-top:4px" }, red)), prek),
+        kljuc === false ? el("div", { klasa: "pad", stil: "padding-top:0" }, napomena("Slanje mejlova još nije uključeno na serveru (nedostaje ključ za slanje). Do tada mejlovi čekaju u redu i ništa se ne gubi.", "warn")) : null,
+        s.poslednja_greska ? el("div", { klasa: "pad", stil: "padding-top:0" }, napomena("Poslednji neuspeo mejl: " + s.poslednja_greska, "warn")) : null));
+    });
   }
 
   /* ——————————————————————————— VERZIJE ——————————————————————————— */
@@ -1116,6 +1195,8 @@
   }
   A.registruj("obavestenja", function (main) {
     main.appendChild(A.zaglavlje("Obaveštenja", "Poruke koje korisnici vide u programu", A.dugme("Novo obaveštenje", { klasa: "pri", ikona: "plus", na: function () { prozorObavestenja(null); } })));
+    var mejlHost = el("div"); main.appendChild(mejlHost);
+    crtajMejlMeni(mejlHost);
     var host = el("div"); main.appendChild(host);
     A.ucitaj(host, function () { return A.rpc("admin_obavestenja"); }, function (r) {
       r = r || [];
