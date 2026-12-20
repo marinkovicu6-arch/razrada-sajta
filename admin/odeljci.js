@@ -372,7 +372,12 @@
     document.body.classList.add("ima-palac");
     function nacrtaj() {
       isprazni(panel);
-      panel.appendChild(kartice(TABOVI_FIRME, firmaSt.tab, function (t) { firmaSt.tab = t; nacrtaj(); }));
+      panel.appendChild(kartice(TABOVI_FIRME, firmaSt.tab, function (t) {
+        firmaSt.tab = t;
+        // Uroš 20.12.: Biblioteka firme = isti ekran kao kod kupca, odmah (biblioteka-panela.js); „‹ Nazad" vraća ovde
+        if (t === "Biblioteka firme" && A.odeljci["biblioteka-firme"]) { A.idi("biblioteka-firme", id); return; }
+        nacrtaj();
+      }));
       var telo = el("div", { klasa: "ugn" + (BEZ_RAZMAKA.indexOf(firmaSt.tab) >= 0 ? "" : " pad") });
       panel.appendChild(telo);
       (KARTICA[firmaSt.tab] || KARTICA.Osnovno)(telo, d, id);
@@ -515,7 +520,6 @@
    * danas dobija, sa izvorom: osnovni paket, po planu, dodeljeno, kupljeno. Čita `admin_bib_firma`.
    */
   var IME_NIVOA = { proba: "Proba (demo)", projektovanje: "Lite", pro: "Pro", cnc: "Master" };
-  var IZVOR_BIB = { osnovni: ["Osnovni paket", "ok"], plan: ["Po planu", "info"], dodeljeno: ["Dodeljeno", "info"], kupljeno: ["Kupljeno", "info"] };
   function staFirmaDobija(id) {
     var kut = el("div", { stil: "margin-bottom:12px" }, A.ucitavanje());
     function crtaj() {
@@ -527,52 +531,30 @@
           A.kpi("Plan za Biblioteku", b && b.nivo ? IME_NIVOA[b.nivo] || b.nivo : "—", b && b.nivo ? "iz licence" : "firma nema licencu"),
           A.kpi("Po planu", A.broj(broj.plan || 0), "stavki"),
           A.kpi("Ukupno dobija", A.broj(sve.length), "objavljenih stavki")));
-        if (!sve.length) return;
-        var otvoreno = false, mesto = el("div");
-        var dugme = A.dugme("Sve što firma dobija (" + sve.length + ")", { klasa: "sm", na: function () {
-          otvoreno = !otvoreno; isprazni(mesto);
-          if (!otvoreno) return;
-          kategorije().then(function (km) {
-            mesto.appendChild(A.tabela([
-              { t: "Stavka", f: function (s) { return el("div", null, el("b", { tekst: s.naziv || "—" }), el("small", { klasa: "mali", stil: "display:block", tekst: s.sifra || "" })); } },
-              { t: "Kategorija", m: 1, f: function (s) { return katNaziv(km, s.kategorija); } },
-              { t: "Izvor", f: function (s) { var z = IZVOR_BIB[s.izvor] || [s.izvor || "—", "mut"]; return A.bd(z[0] + (s.izvor === "plan" && b.nivo ? " " + (IME_NIVOA[b.nivo] || "") : ""), z[1]); } },
-              { t: "Verzija", m: 1, f: function (s) { return s.verzija ? "v" + s.verzija : "—"; } }], sve));
-          });
-        } });
-        kut.appendChild(dugme); kut.appendChild(mesto);
       }, function (g) { isprazni(kut).appendChild(A.greskaEkrana(g, crtaj)); });
     }
     crtaj();
     return kut;
   }
+  /**
+   * BIBLIOTEKA FIRME (Uroš 20.12.2026: „da vidim istu biblioteku kao što je i on vidi … a ne ovako po stavkama"): kartica
+   * otvara isti ekran Biblioteke kao kod kupca (`#biblioteka-firme/<id>`, biblioteka-panela.js), sa „Ukloni ovoj firmi".
+   * Ovde (posle „‹ Nazad") ostaje samo kratko stanje i dodela; spiska stavki više nema.
+   */
   KARTICA["Biblioteka firme"] = function (t, d, id) {
     var b = d.biblioteka || {}, st = b.stavke || [], imaju = {};
     st.forEach(function (s) { if (s.izvor === "dodeljeno") imaju[s.id] = true; });
     t.appendChild(el("div", { klasa: "kpis" }, A.kpi("Osnovni paket", A.broj(b.osnovnih), "stavki"), A.kpi("Dodeljeno samo njoj", A.broj(b.dodeljenih), "stavki"),
       A.kpi("Kupljeno u Shopu", "—", "Uskoro"), A.kpi("Njihove lične stavke", A.broj(b.licnih), "sadržaj se ne prikazuje")));
     t.appendChild(el("div", { stil: "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap" },
-      A.dugme("Dodeli stavku", { klasa: "pri", ikona: "plus", na: function () {
+      A.dugme("Otvori Biblioteku firme", { klasa: "pri", ikona: "biblioteka", na: function () { A.idi("biblioteka-firme", id); } }),
+      A.dugme("Dodeli stavku", { ikona: "plus", na: function () {
         izborStavke({ naslov: "Dodeli stavku firmi", napomena: "Firma će je videti pri sledećem otvaranju programa, u pravoj kategoriji i već podešenu.", imaju: imaju,
           uspeh: "Stavka je dodeljena", na: function (s) { return A.radnja("admin_bib_dodeli", { p_id: s.id, p_firma: id }); }, posle: A.osvezi });
       } }),
       A.dugme("Dodeli paket", { uskoro: "Paketi stavki još nisu napravljeni" })));
     t.appendChild(staFirmaDobija(id));
-    if (!st.length) { t.appendChild(el("p", { klasa: "mu", tekst: "Firmi još nije dodeljena nijedna stavka. Osnovni paket dobija kao i svi." })); return; }
-    kategorije().then(function (km) {
-      t.appendChild(A.tabela([{ t: "Stavka", f: function (s) { return el("div", null, el("b", { tekst: s.naziv || "—" }), el("small", { klasa: "mali", stil: "display:block", tekst: s.sifra || "" })); } },
-        { t: "Kategorija", m: 1, f: function (s) { return katNaziv(km, s.kategorija); } },
-        { t: "Izvor", f: function (s) { return A.bd(s.izvor === "dodeljeno" ? "Dodeljeno" : (s.izvor || "—"), s.izvor === "dodeljeno" ? "info" : "mut"); } },
-        { t: "Verzija", m: 1, f: function (s) { return s.verzija ? "v" + s.verzija : A.bd("nije objavljena", "warn"); } },
-        { t: "Dodeljeno", m: 1, f: function (s) { return s.dodeljeno ? A.datum(s.dodeljeno) : null; } },
-        { t: "", r: 1, f: function (s) {
-          return s.izvor !== "dodeljeno" ? null : A.dugme("Ukini", { klasa: "sm dg", na: function () {
-            A.opasno({ naslov: "Ukini stavku firmi", tekst: "Firma više neće videti stavku „" + (s.naziv || s.sifra) + "“. Projekti u kojima je već korišćena ostaju isti.",
-              dugme: "Ukini", uspeh: "Stavka je ukinuta", na: function (razlog) { return A.radnja("admin_bib_ukini", { p_id: s.id, p_firma: id }, razlog); }, posle: A.osvezi });
-          } });
-        } }], st));
-      if (st.some(function (s) { return !s.verzija; })) t.appendChild(napomena("Stavku koja još nije objavljena firma ne vidi dok je ne objaviš u Biblioteci."));
-    });
+    t.appendChild(napomena("Na ekranu Biblioteke firme vidiš tačno ono što firma vidi u programu. Izaberi stavku pa „Ukloni ovoj firmi\u201c: dodeljenoj se skida dodela, a stavka iz osnovnog paketa ili plana se sklanja samo ovoj firmi. Uklonjene vraćaš dugmetom „Uklonjeno ovoj firmi\u201c › Vrati."));
   };
   KARTICA.Zahtevi = function (t, d) {
     var z = d.zahtevi || [];
