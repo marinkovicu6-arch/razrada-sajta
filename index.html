@@ -2,6 +2,22 @@
 <html lang="sr">
 <head>
 <meta charset="utf-8">
+<style id="rzgate">html{visibility:hidden}</style>
+<script>
+(function(){
+  var K='rz-pristup',H='969046f51b70b5a46a316d1518c248a554ff51deb12e58c47e973fa6ba61e8c6',d=document;
+  function out(){location.replace('uskoro.html')}
+  function ok(){var g=d.getElementById('rzgate');if(g)g.remove()}
+  try{
+    var u=new URL(location.href),q=u.searchParams.get('kljuc');
+    if(q!==null){if(q==='0')localStorage.removeItem(K);else localStorage.setItem(K,q);u.searchParams.delete('kljuc');history.replaceState(null,'',u.pathname+u.search+u.hash)}
+    var v=localStorage.getItem(K)||'';
+    if(!v||!window.crypto||!crypto.subtle)return out();
+    crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)).then(function(b){var x=Array.prototype.map.call(new Uint8Array(b),function(n){return('0'+n.toString(16)).slice(-2)}).join('');if(x===H)ok();else out()},out);
+  }catch(e){out()}
+})();
+</script>
+
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAZRADA | Softver za pločasti nameštaj, od prostorije do CNC-a</title>
 <meta name="claude:search" content="Početna strana sajta za RAZRADA, softver za projektovanje i proizvodnju pločastog nameštaja. Uvodni video preko cele širine vodi od projektovanja preko CNC-a i montaže do gotove kuhinje, snimci ekrana i video snimci iz programa, četiri koraka rada, AI pilot, paketi LITE, PRO i MASTER, mobilna aplikacija Skener, Shop i preuzimanje probne verzije. Jezik se menja između srpskog i engleskog. Product landing page, software homepage.">
