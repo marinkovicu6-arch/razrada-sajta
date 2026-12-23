@@ -174,6 +174,34 @@
     });
   }
 
+  /**
+   * OKVIR SLIČICE (Uroš 23.12.2026: slika „da bude lepo ispod" okvira, bez belih ćoškova). Ekran od 23.12. to već ima
+   * (`data-slicica`, `public/biblioteka/pic-img.js`); stariji ekran sa servera ovde dobija ISTE izmene pre prikaza.
+   * Čim se otpremi noviji ekran, ovo ne dira ništa. Test drži izmene istim kao u programu.
+   */
+  var OKVIR_CSS = '[data-slicica]{box-sizing:border-box;border:1px solid var(--bd);background-clip:padding-box!important;overflow:hidden}'
+    + '[data-slicica="bez-ivice"]{border:0}'
+    + '[data-slicica] pic-img{display:block;width:100%;height:100%}'
+    + '[data-slicica] pic-img[fit="contain"]>img{box-sizing:border-box;padding:7%}'
+    + '[data-slicica-okvir]{position:relative}'
+    + '[data-slicica-okvir]::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inherit;pointer-events:none}';
+  function ispraviOkvir(html) {
+    if (html.indexOf("data-slicica") >= 0) return html;
+    var ivica = "box-shadow:inset 0 0 0 1px var(--bd);";
+    return [
+      // uvećana slika, red spiska, zaglavlje kartice
+      ['<div style="width:164px;height:164px;border-radius:8px;overflow:hidden;background:{{ pv.sw }};' + ivica, '<div data-slicica="" style="width:164px;height:164px;border-radius:8px;background:{{ pv.sw }};'],
+      ['<div style="width:40px;height:40px;border-radius:8px;overflow:hidden;background:{{ r.sw }};' + ivica, '<div data-slicica="" style="width:40px;height:40px;border-radius:8px;background:{{ r.sw }};'],
+      ['<div title="Klikni ili prevuci sliku" style="width:64px;height:64px;flex:none;border-radius:12px;overflow:hidden;background:{{ d.sw }};' + ivica, '<div data-slicica="" title="Klikni ili prevuci sliku" style="width:64px;height:64px;flex:none;border-radius:12px;background:{{ d.sw }};'],
+      ['<div style="width:150px;height:150px;display:flex;align-items:center;justify-content:center;overflow:hidden;">', '<div style="width:100%;height:100%;">'],
+      ['<pic-img src="{{ r.img }}" fit="contain" style="width:36px;height:36px;display:block;">', '<pic-img src="{{ r.img }}" fit="{{ r.gFit }}" style="width:100%;height:100%;display:block;">'],
+      ['<pic-img src="{{ d.img }}" fit="contain" style="width:58px;height:58px;display:block;">', '<pic-img src="{{ d.img }}" fit="contain" style="width:100%;height:100%;display:block;">'],
+      // pločica
+      ['<div style="border-radius:12px;overflow:hidden;cursor:pointer;background:var(--soft);box-shadow:{{ r.gRing }};', '<div data-slicica-okvir="" style="border-radius:12px;overflow:hidden;cursor:pointer;background:var(--soft);box-shadow:{{ r.gRing }};'],
+      ['<div style="height:104px;background:{{ r.sw }};overflow:hidden;', '<div data-slicica="bez-ivice" style="height:104px;background:{{ r.sw }};'],
+    ].reduce(function (h, x) { return h.split(x[0]).join(x[1]); }, html.replace("</head>", function () { return "<style data-stil-slicice>" + OKVIR_CSS + "</style></head>"; }));
+  }
+
   /* ——— 2. stanje jednog otvaranja ——— */
   var st = null; // { bp, stavke, poSifri, okvir, izabrana, ... }
 
@@ -204,7 +232,7 @@
         var bp = BP.napravi(stavke, j.paket, kupac ? { kupac: true } : undefined);
         return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter)).then(function (pr) {
           var fajlovi = {};
-          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = j.fajlovi[k]; });
+          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = k === "biblioteka/Katalog.dc.html" ? ispraviOkvir(j.fajlovi[k]) : j.fajlovi[k]; });
           Object.keys(pr.fajlovi).forEach(function (k) { fajlovi["biblioteka/" + k] = pr.fajlovi[k]; });
           return upisiFajlove(fajlovi).then(function () { return dopuniSlike(j, pr.fajlovi); }).then(function () {
             var poSifri = {};
