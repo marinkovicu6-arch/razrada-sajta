@@ -140,5 +140,5 @@ iframe.bib{width:100%;border:0;border-radius:14px;background:var(--panel);displa
 #okvir{display:contents}#okvir[hidden]{display:none}
 /* Biblioteka: samo ona, preko celog prozora (Uroš 19.12.: ne „prozor u prozoru"); „‹ Nazad" u njenom zaglavlju vraća u panel */
 body.bib-ceo .top,body.bib-ceo nav#side{display:none!important}
-body.bib-ceo iframe.bib{position:fixed;inset:0;width:100vw;height:100vh;border-radius:0;z-index:20}
+body.bib-ceo iframe.bib{position:fixed;inset:0;width:100%;height:100vh;height:100dvh;border-radius:0;z-index:20}
 #ulaz input.in{display:block;width:100%;height:40px}

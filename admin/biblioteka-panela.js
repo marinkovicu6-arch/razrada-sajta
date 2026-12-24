@@ -217,6 +217,37 @@
     ].reduce(function (h, x) { return h.split(x[0]).join(x[1]); }, html.replace("</head>", function () { return "<style data-stil-slicice>" + OKVIR_CSS + "</style></head>"; }));
   }
 
+  /**
+   * TELEFON (Uroš 24.12.2026: „malo ovu za telefon napravi da bude praktičnija za rad"). Raspored je u samom ekranu
+   * (`data-tel`, 23.12.), ovde je samo ono što traži panel na telefonu, istom granicom (760 px): manje traka iznad spiska,
+   * mete za prst od bar 40 px i polja od 16 px (manja telefon sam uveća pri dodiru, pa ekran „pobegne"). Bez novih boja.
+   */
+  var GLAVA = '[data-okno="lista"]>div:has(>[data-samo-tel])';
+  var STIL_TELEFONA = "@media (max-width:760px){"
+    // zaglavlje: „Nazad" i „Radnje"
+    + "[data-admin-nazad],[data-admin-traka] button{height:40px!important}"
+    // pretraga prva, ispod nje „Svi / Samo moje" i „Nova stavka" u jednom redu; naslov „Biblioteka" se ne ponavlja,
+    // a „Sve je sačuvano" se vidi tek kad ima šta da se sačuva („Odbaci" i „Sačuvaj izmene" ostaju)
+    + "[data-vrh]>div:first-child:not([data-trazi]){display:none!important}"
+    + "[data-vrh]>[data-trazi]{order:-1!important;height:44px!important}"
+    + "[data-vrh]>[data-pogled]{flex:1 1 180px!important;min-width:0!important}[data-vrh]>[data-pogled]~div{order:11}"
+    + '[data-vrh]>div[style*="height: 34px"]:has(>svg){display:none!important}'
+    + 'input:not([type="checkbox"]):not([type="radio"]),select,textarea{font-size:16px!important}'
+    // zaglavlje spiska u jednom redu; broj stavki već piše u dnu spiska, a „+ Dodaj" nudi isto što i „Nova stavka" iznad
+    // (kopija je „Dupliraj" u otvorenoj stavci, a Shop u panelu ne postoji)
+    + GLAVA + "{flex-wrap:nowrap!important}" + GLAVA + ">[title]+div{display:none!important}"
+    + GLAVA + ">div:has(>div:first-child:not([title])>svg){display:none!important}"
+    + GLAVA + ">[data-samo-tel]{height:40px!important;flex:none!important}"
+    + GLAVA + ">div>div[title]{height:36px!important;width:38px!important}"
+    // filteri i njihove liste
+    + GLAVA + "+div>div>div:first-child," + GLAVA + "+div>[data-delovi]{height:40px!important}"
+    + GLAVA + "+div>div>div:nth-child(2){top:44px!important}"
+    + GLAVA + "+div>div>div:nth-child(2)>div{height:42px!important;font-size:14px!important}"
+    // otvorena stavka: „⋯", „×" i kartice
+    + '[data-okno="det"] [title="Više"],[data-okno="det"] [title="Zatvori"]{width:40px!important;height:40px!important}'
+    + "[data-kartice]>*>*{height:40px!important}}";
+  function stilTelefona(html) { return html.replace("</head>", function () { return "<style data-stil-telefona>" + STIL_TELEFONA + "</style></head>"; }); }
+
   /* ——— 1b. 3D model stavke ——— */
   /**
    * 3D MODEL U KARTICI „3D model" (Uroš 23.12.2026: vidi se fotografija koja se okreće, a ne model). Ekran u tom tabu bez
@@ -476,7 +507,7 @@
         var bp = BP.napravi(stavke, j.paket, kupac ? { kupac: true } : undefined);
         return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter)).then(function (pr) {
           var fajlovi = {};
-          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = k === "biblioteka/Katalog.dc.html" ? oznaciMestoModela(ispraviOkvir(j.fajlovi[k])) : j.fajlovi[k]; });
+          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = k === "biblioteka/Katalog.dc.html" ? stilTelefona(oznaciMestoModela(ispraviOkvir(j.fajlovi[k]))) : j.fajlovi[k]; });
           Object.keys(pr.fajlovi).forEach(function (k) { fajlovi["biblioteka/" + k] = pr.fajlovi[k]; });
           return upisiFajlove(fajlovi).then(function () { return dopuniSlike(j, pr.fajlovi); }).then(function () {
             var poSifri = {};
