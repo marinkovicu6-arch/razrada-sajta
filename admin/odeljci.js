@@ -683,11 +683,12 @@
         if (nadjene.length > r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:6px 10px", tekst: "Prikazano prvih " + r.length + " od " + nadjene.length + ". Za ostale upiši naziv ili šifru." }));
         if (!r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:10px", tekst: "Nema objavljenih stavki za ovu pretragu." }));
         r.forEach(function (s) {
-          var ima = o.imaju && o.imaju[s.id];
-          var rb = el("input", { type: "radio", name: "stavka", value: s.id, disabled: ima ? true : null });
+          // crvena stavka se ne dodeljuje (24.12.2026); server bez polja `provereno` → sve po starom
+          var ima = o.imaju && o.imaju[s.id], crvena = s.provereno !== undefined && !s.provereno;
+          var rb = el("input", { type: "radio", name: "stavka", value: s.id, disabled: ima || crvena ? true : null });
           rb.addEventListener("change", function () { izabrana = s; });
           lista.appendChild(el("label", { klasa: "chk" }, rb, el("span", { tekst: s.naziv || s.sifra }),
-            el("small", { stil: "margin-left:auto;color:var(--mut);text-align:right", tekst: ima ? "već ima" : [s.sifra, katNaziv(km, s.kategorija)].filter(Boolean).join(" · ") })));
+            el("small", { stil: "margin-left:auto;color:var(--mut);text-align:right", tekst: ima ? "već ima" : crvena ? "nije provereno" : [s.sifra, katNaziv(km, s.kategorija)].filter(Boolean).join(" · ") })));
         });
       }, function (g) { isprazni(lista).appendChild(el("p", { klasa: "greska", stil: "padding:10px", tekst: g.message })); });
     }

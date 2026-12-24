@@ -29,6 +29,14 @@
   var kupac = null; // { id, naziv, nivo, licnih, uklonjeno[] } dok je otvoren pregled jedne firme
   /** tekstovi stanja ekrana Biblioteke (panel je samo na srpskom, van tabele programa — `jeRazvoj` u popisu tekstova) */
   var TEKST = {
+    // provera stavke (24.12.2026)
+    nijeProverena: "Stavka nije označena kao proverena",
+    provera: "Provera", provereno: "Provereno", neprovereno: "Nije provereno",
+    oznaciProvereno: "Označi kao provereno", vratiNeprovereno: "Vrati na „Nije provereno“",
+    proveriOkov: "Da li ste proverili okov i da li sve radi ispravno?",
+    proveriStavku: "Da li ste proverili stavku i da li sve radi ispravno?",
+    vratiNaslov: "Vratiti stavku na „Nije provereno“?",
+    vratiTekst: "Ništa se ne povlači: firme koje već imaju stavku i dalje je imaju.",
     bezRadnika: "Ovaj pregledač ne može da prikaže ekran Biblioteke. Otvori panel u Chrome-u ili Edge-u.",
     bezRadnikaNaslov: "Ekran Biblioteke se ne otvara u ovom pregledaču",
     kopirajAdresu: "Kopiraj adresu",
@@ -245,7 +253,11 @@
     + GLAVA + "+div>div>div:nth-child(2)>div{height:42px!important;font-size:14px!important}"
     // otvorena stavka: „⋯", „×" i kartice
     + '[data-okno="det"] [title="Više"],[data-okno="det"] [title="Zatvori"]{width:40px!important;height:40px!important}'
-    + "[data-kartice]>*>*{height:40px!important}}";
+    + "[data-kartice]>*>*{height:40px!important}"
+    // kvadratić „Provereno": crtež ostaje isti, a meta je 40 px (red ga inače seče)
+    + '[data-okno="lista"] [data-provera]{width:40px!important;height:40px!important;margin:-8px -8px -8px -13px!important}'
+    + '[data-okno="lista"] div:has(>[data-provera]){overflow:visible!important}'
+    + '[data-okno="det"] [data-provera]{height:40px!important;padding:0 14px 0 10px!important}}';
   function stilTelefona(html) { return html.replace("</head>", function () { return "<style data-stil-telefona>" + STIL_TELEFONA + "</style></head>"; }); }
 
   /* ——— 1b. 3D model stavke ——— */
@@ -532,7 +544,34 @@
       var pazi = setInterval(function () { if (!md.classList.contains("on")) { clearInterval(pazi); if (!gotovo) ok(false); } }, 250);
     });
   }
+  /**
+   * PROVERENO (Uroš 24.12.2026: „korisnicima šaljemo samo testiran i dobar okov"): `provereno` tekuće verzije sa servera je
+   * jedino stanje kvadratića na ekranu i dela „Provereno" u traci. Menja se samo klikom uz pitanje, nikad uz objavu.
+   * Server bez polja `provereno` (pre izmene INFRA) → kvadratića nema i sve radi po starom.
+   */
+  function imaProveru() { return !!st && st.stavke.some(function (s) { return s.provereno !== undefined; }); }
+  function nijeProverena(s) { return imaProveru() && !!s && !s.provereno; }
+  function oznaciProveru(stavke, da) {
+    return A.radnja("admin_bib_provereno", { p_ids: stavke.map(function (s) { return s.id; }), p_da: da }).then(function () {
+      stavke.forEach(function (s) {
+        s.provereno = da ? new Date().toISOString() : null;
+        if (s.stanje !== "objavljeno") s.stanje = da ? "provereno" : "nacrt";
+      });
+      return osveziStavke();
+    });
+  }
+  function pitajProveru(s, da) {
+    var okov = /^(okov|stavkaOkova|komplet|kombinacijaOkovaLib)$/.test(s.kategorija || "");
+    A.potvrdi({ naslov: da ? (okov ? TEKST.proveriOkov : TEKST.proveriStavku) : TEKST.vratiNaslov, tekst: da ? s.naziv || s.sifra : TEKST.vratiTekst,
+      dugme: da ? "Da, provereno" : "Da, vrati", na: function () { return oznaciProveru([s], da); }, posle: crtajEkran });
+  }
+  /** ekran ponovo pročita stanje provere (posle „Sačuvaj" izmenjena stavka postaje neproverena) */
+  function crtajEkran() { try { st.okvir.contentWindow.RAZRADA_KATALOG.setState({}); } catch (e) { /* ekran nije otvoren */ } }
   function objavi(id, stanje) {
+    if (imaProveru()) {
+      if (nijeProverena(st.stavke.filter(function (s) { return s.id === id; })[0])) return Promise.reject(new Error(TEKST.nijeProverena));
+      return A.radnja("admin_bib_stanje", { p_id: id, p_stanje: "objavljeno" });
+    }
     var korak = stanje === "provereno" ? Promise.resolve() : A.radnja("admin_bib_stanje", { p_id: id, p_stanje: "provereno" });
     return korak.then(function () { return A.radnja("admin_bib_stanje", { p_id: id, p_stanje: "objavljeno" }); });
   }
@@ -556,6 +595,7 @@
       });
     }
     if (p.osnovni !== undefined) lanac = lanac.then(function (z) {
+      if (p.osnovni && nijeProverena(s)) throw new Error(TEKST.nijeProverena);
       return A.radnja("admin_bib_osnovni", { p_id: s.id, p_da: !!p.osnovni }).then(function () { z.promenjeno = true; return z; });
     });
     if (p.objavljeno === true) lanac = lanac.then(function (z) {
@@ -604,7 +644,7 @@
             cuvanje(false);
             var novo = sve.some(function (z) { return z.novo; }), odustao = sve.some(function (z) { return z.odustao; });
             var promenjeno = sve.filter(function (z) { return z.promenjeno; }).length;
-            if (ishod.greske.length) A.toast("Nije sve sačuvano (" + ishod.greske.length + ")");
+            if (ishod.greske.length) A.toast(ishod.greske.length === 1 ? "Nije sačuvano: " + ishod.greske[0] : "Nije sve sačuvano (" + ishod.greske.length + ")");
             else if (promenjeno) A.toast(sve.some(function (z) { return z.ishod === "nova-verzija"; }) ? "Sačuvano kao nova verzija (nacrt)" : "Sačuvano na serveru");
             // nova stavka, odustanak ili greška → ekran se ponovo puni sa servera, da pokazuje pravo stanje
             if (novo || odustao || ishod.greske.length) setTimeout(function () { otvori(stanje.host, stanje.zahtev); }, 400);
@@ -618,6 +658,15 @@
       ukloniTeksturu: function () { A.toast("Slike dekora se u panelu još ne menjaju (Uskoro)"); },
     };
     Object.keys(citanje).forEach(function (k) { most[k] = citanje[k]; });
+    if (!kupac && imaProveru()) {
+      var red = function (id) { return stanje.poSifri[stanje.bp.sifraPoId(String(id))] || null; };
+      most.proverenost = {
+        je: function (id) { var s = red(id); return s ? !!s.provereno : null; },
+        oznaci: function (ids, da) {
+          return oznaciProveru(ids.map(red).filter(Boolean), da).then(function () { return { ok: true }; }, function (g) { return { ok: false, greska: g.message || String(g) }; });
+        },
+      };
+    }
     return most;
   }
   function osveziStavke() {
@@ -626,7 +675,7 @@
       st.stavke = stavke || [];
       st.poSifri = {};
       st.stavke.forEach(function (s) { st.poSifri[s.sifra] = s; });
-      if (st.telefon) crtajTelefon(); else crtajTraku();
+      if (st.telefon) crtajTelefon(); else { crtajTraku(); crtajEkran(); }
     }, function () { /* traka ostaje do sledećeg pokušaja */ });
   }
 
@@ -824,6 +873,7 @@
       if (s.povucena) traka.appendChild(znacka("Povučena", "bad"));
       var seg = segEkrana(["Nacrt", "Provereno", "Objavljeno"], STANJA[s.stanje] || "Nacrt", function (izbor) {
         var cilj = { Nacrt: "nacrt", Provereno: "provereno", Objavljeno: "objavljeno" }[izbor];
+        if (cilj !== "objavljeno" && imaProveru()) { crtajTraku(); if ((cilj === "provereno") !== !!s.provereno) pitajProveru(s, cilj === "provereno"); return; }
         var posao = cilj === "objavljeno" ? objavi(s.id, s.stanje) : A.radnja("admin_bib_stanje", { p_id: s.id, p_stanje: cilj });
         posao.then(function () { A.toast(cilj === "objavljeno" ? "Objavljeno — korisnici kojima je namenjena je dobijaju" : "Stanje: " + izbor); return osveziStavke(); },
           function (g) { A.toast(g.message || String(g)); crtajTraku(); });
@@ -1093,7 +1143,9 @@
         telo.appendChild(el("div", { klasa: "prag", stil: "justify-content:space-between" },
           el("div", null, el("b", { tekst: "Osnovni paket" }), el("br"), el("span", { tekst: "dobijaju je svi korisnici" })),
           A.prekidac(!!red.osnovni, function (da) {
-            return A.radnja("admin_bib_osnovni", { p_id: s.id, p_da: da }).then(function () { A.toast(da ? "U osnovnom paketu" : "Izbačena iz osnovnog paketa"); osveziStavke(); return crtaj(); });
+            if (da && nijeProverena(s)) { A.toast(TEKST.nijeProverena); return crtaj(); }
+            return A.radnja("admin_bib_osnovni", { p_id: s.id, p_da: da }).then(function () { A.toast(da ? "U osnovnom paketu" : "Izbačena iz osnovnog paketa"); osveziStavke(); return crtaj(); },
+              function (g) { A.toast(g.message || String(g)); return crtaj(); });
           }, "Osnovni paket")));
         telo.appendChild(poPlanu(s, red, crtaj));
         telo.appendChild(A.dugme("Dodeli nalogu", { klasa: "pri", ikona: "plus", stil: "width:100%;height:40px;margin:6px 0 4px", na: function () { dodeliNalogu(s); } }));
@@ -1124,6 +1176,7 @@
           el("div", null, el("b", { tekst: "v" + red.verzija }), document.createTextNode(poslednja ? " · poslednja izmena " + A.datum(poslednja.napravljeno) : ""),
             radna ? el("div", { stil: "font-size:12px;color:var(--mut)", tekst: "Firme imaju v" + red.objavljena + ". Nova verzija stiže tek kad je objaviš." }) : null),
           A.dugme("Objavi novu verziju", { klasa: "sm", disabled: !radna, title: radna ? "" : "Prvo izmeni stavku na ekranu i sačuvaj — nastaje nova verzija.", na: function () {
+            if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
             A.potvrdi({ naslov: "Objavi v" + red.verzija, dugme: "Objavi", uspeh: "Nova verzija je objavljena",
               tekst: "Firme koje imaju ovu stavku dobijaju v" + red.verzija + " pri sledećem otvaranju programa. Projekti koji koriste staru ostaju isti dok korisnik ne prihvati novu.",
               na: function () { return objavi(s.id, red.stanje); }, posle: function () { osveziStavke(); dodela(s); } });
@@ -1157,6 +1210,7 @@
         el("div", null, el("b", { tekst: p[1] }), el("span", { stil: "font-size:12px;color:var(--mut);margin-left:8px", tekst: broj + (broj === 1 ? " firma" : " firmi") + " danas" })),
         prekoNizeg ? el("span", { klasa: "plan-preko", stil: "font-size:12px;color:var(--mut)", tekst: "uključeno preko nižeg (" + IME_PLANA[najnizi] + ")" }) :
         A.prekidac(najnizi === nivo, function (da) {
+          if (da && nijeProverena(s)) { A.toast(TEKST.nijeProverena); return posle(); }
           var ids = [s.id].concat(saDelovima.checked ? deo.map(function (x) { return x.id; }) : []);
           if (!da && ids.length > 1) {
             // deo koji koristi i neka DRUGA stavka ovog plana ostaje u planu (inače bi se njoj pokvario lanac)
@@ -1193,6 +1247,7 @@
     return kutija;
   }
   function dodeliNalogu(s) {
+    if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
     var izabrane = {};
     var trazi = el("input", { klasa: "in", id: "fq", stil: "width:100%;margin-bottom:8px", placeholder: "Nađi nalog po imenu firme ili mejlu…" });
     var lista = el("div", { id: "flist", stil: "max-height:320px;overflow:auto" }, A.ucitavanje());
@@ -1315,11 +1370,14 @@
       A.dugme("Dodela", { klasa: "pri", na: function () { dodela(s); } }),
       A.dugme("+ Dodeli nalogu", { na: function () { dodeliNalogu(s); } }),
       !objavljenaTekuca && !s.povucena ? A.dugme(TEKST.objavi + " v" + s.verzija, { klasa: "gh", na: function () {
+        if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
         A.potvrdi({ naslov: TEKST.objavi + " v" + s.verzija, dugme: TEKST.objavi, uspeh: TEKST.objavljeno, tekst: TEKST.objaviTekst,
           na: function () { return objavi(s.id, s.stanje); }, posle: function () { osveziStavke(); } });
-      } }) : null);
+      } }) : null,
+      imaProveru() ? A.dugme(s.provereno ? TEKST.vratiNeprovereno : TEKST.oznaciProvereno, { klasa: "gh", na: function () { pitajProveru(s, !s.provereno); } }) : null);
     return el("div", { klasa: "bib-stavka" },
       A.kv([[TEKST.sifra, s.sifra], [TEKST.kategorija, s.kategorija], [TEKST.stanje, znackaStanja(s)],
+        imaProveru() ? [TEKST.provera, s.provereno ? A.bd(TEKST.provereno, "ok") : A.bd(TEKST.neprovereno, "bad")] : null,
         [TEKST.verzija, "v" + s.verzija + (s.objavljena != null && !objavljenaTekuca ? " (" + TEKST.firmeImaju + " v" + s.objavljena + ")" : "")],
         [TEKST.komeIde, komeBd(s)]]),
       radnje);
