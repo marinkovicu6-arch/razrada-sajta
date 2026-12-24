@@ -125,27 +125,53 @@
     });
   }
   var TIP_SLIKE = { png: "image/png", webp: "image/webp", jpg: "image/jpeg", jpeg: "image/jpeg" };
-  /** slike koje ekran traži (`../…` u stavkama i u skladištu slika ekrana) → keš uslužnog radnika, samo one koje fale */
-  function dopuniSlike(j, fajlovi) {
-    var re = /\.\.\/((?:biblioteka\/(?:dekori|okov|materijali|uredjaji)|dizajn-krila|teksture)\/[^"'\\)\s]+)/g, trazi = {};
-    Object.keys(fajlovi).forEach(function (k) { var m; re.lastIndex = 0; while ((m = re.exec(fajlovi[k]))) trazi[m[1]] = true; });
-    try {
-      var u = JSON.parse(localStorage.getItem("kat-utex-v6") || "{}");
-      Object.keys(u).forEach(function (id) { ["url", "url90"].forEach(function (k) { var a = u[id] && u[id][k]; if (typeof a === "string" && a.indexOf("../") === 0) trazi[a.slice(3)] = true; }); });
-    } catch (e) { /* prazno skladište */ }
-    return caches.open(SKLADISTE).then(function (c) {
-      return Promise.all(Object.keys(trazi).map(function (put) {
-        var url = new URL("ekran/" + put, location.href), kljuc = url.origin + url.pathname;
-        var obj = put.indexOf("teksture/") === 0 ? put : (j.slike && j.slike[put]);
-        if (!obj) return null;
-        return c.match(kljuc).then(function (ima) {
-          if (ima) return null;
-          return storage("object/authenticated/biblioteka-slike/" + obj).then(function (r) { return r.blob(); }).then(function (b) {
-            return c.put(kljuc, new Response(b, { headers: { "content-type": TIP_SLIKE[(put.split(".").pop() || "").toLowerCase()] || "application/octet-stream" } }));
-          }).catch(function () { return null; }); // slike nema — ekran crta bez nje (značka „Slika nedostaje")
-        });
-      }));
-    });
+  /**
+   * SLIKE TEK KAD SE VIDE (24.12.2026). Ranije je panel pre otvaranja ekrana preuzimao SVE slike (sa ručicama i dekorima
+   * oko 200 MB). Sada pregledač traži samo sliku koju crta, uslužni radnik je nema pa pita panel (`slika-ekrana`), a panel
+   * je preuzme prijavom admina i ostavi u skladištu; drugi put je tamo. Stavke van ekrana ne traže ništa (`STIL_SLIKA`).
+   */
+  var SLIKA_EKRANA = /^(?:biblioteka\/(?:dekori|okov|materijali|uredjaji)|dizajn-krila|teksture)\/[^/]+$/;
+  var SLIKA_SERVERA = /^teksture\/[0-9a-f]{64}\.(?:png|jpe?g|webp)$/;
+  var slikeUToku = {}; // ista slika na više mesta = jedno preuzimanje
+  function slikaZaEkran(put) {
+    var obj = !SLIKA_EKRANA.test(put) ? null : SLIKA_SERVERA.test(put) ? put : paket && paket.slike && paket.slike[put];
+    if (!obj) return Promise.resolve(false);
+    if (slikeUToku[put]) return slikeUToku[put];
+    var url = new URL("ekran/" + put, location.href);
+    return (slikeUToku[put] = storage("object/authenticated/biblioteka-slike/" + obj).then(function (r) { return r.blob(); }).then(function (b) {
+      return R.sesija().then(function (s) {
+        if (!s) return false; // odjava usred preuzimanja briše skladište: ne pravi se ponovo
+        return caches.open(SKLADISTE).then(function (c) {
+          return c.put(url.origin + url.pathname, new Response(b, { headers: { "content-type": TIP_SLIKE[(put.split(".").pop() || "").toLowerCase()] || "application/octet-stream" } }));
+        }).then(function () { return true; });
+      });
+    }).catch(function () { return false; }) // slike nema: ekran crta ikonicu, odnosno „Slika nedostaje"
+      .then(function (ok) { delete slikeUToku[put]; return ok; }));
+  }
+  function slusajRadnika(e) {
+    var d = e.data, kome = e.ports && e.ports[0];
+    if (!d || typeof d["slika-ekrana"] !== "string" || !kome) return;
+    slikaZaEkran(d["slika-ekrana"]).then(function (ok) { kome.postMessage(ok); });
+  }
+  /** pločica i sličica u redu spiska koje nisu blizu ekrana ne crtaju se, pa ni ne traže sliku */
+  var STIL_SLIKA = '[data-km-red][data-slicica-okvir]{content-visibility:auto;contain-intrinsic-height:auto 160px}'
+    + "[data-km-red] div:has(>[data-slicica]:only-child){content-visibility:auto}";
+  /**
+   * `pic-img` ekrana dobija adresu tek kad uđe u vidljivi deo spiska (`loading=lazy` povlači i 2.500 px unapred). Red koji
+   * posle promene kategorije pokazuje drugu stavku prvo ostane bez slike: inače bi do učitavanja stajala tuđa slika.
+   */
+  var SLIKA_CRTA = "if (ok) { if (this._img.getAttribute('src') !== s)";
+  function cuvarVidljivih() { // ide u okvir kao tekst, pa ne sme da koristi ništa spolja
+    if (!window.IntersectionObserver) return;
+    var o = new IntersectionObserver(function (l) {
+      l.forEach(function (x) { if (x.isIntersecting) { o.unobserve(x.target); x.target._vidi = true; x.target._sync(); } });
+    }, { rootMargin: "200px", scrollMargin: "200px" });
+    window.razradaKadSeVidi = function (e) { o.observe(e); };
+  }
+  function slikeKadSeVide(ime, sadrzaj) {
+    if (ime === "biblioteka/Katalog.dc.html") return sadrzaj.replace("</head>", function () { return "<style data-stil-slika>" + STIL_SLIKA + "</style></head>"; });
+    if (ime === "biblioteka/pic-img.js" && sadrzaj.indexOf(SLIKA_CRTA) >= 0) return "(" + cuvarVidljivih + ")();\n" + sadrzaj.replace(SLIKA_CRTA, function () { return "if (ok && !this._vidi && window.razradaKadSeVidi) window.razradaKadSeVidi(this); else " + SLIKA_CRTA.slice(0, -1) + " && (this._img.removeAttribute('src'), true))"; });
+    return sadrzaj;
   }
   function preuzmiEkran() {
     if (paket) return Promise.resolve(paket);
@@ -183,8 +209,19 @@
   function bezRadnika() { var g = new Error(TEKST.bezRadnika); g.bezRadnika = true; return g; }
   function radnik() {
     if (!("serviceWorker" in navigator) || !window.caches) return Promise.reject(bezRadnika());
-    return navigator.serviceWorker.register("sw-panela.js", { scope: "./" })
-      .then(function () { return navigator.serviceWorker.ready; }, function () { throw bezRadnika(); });
+    if (navigator.serviceWorker.addEventListener && !radnik.slusa) { radnik.slusa = true; navigator.serviceWorker.addEventListener("message", slusajRadnika); if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages(); }
+    // `?2`: radnik koji ume da traži sliku; pregledač sa starim radnikom ga ovako odmah zameni
+    return navigator.serviceWorker.register("sw-panela.js?2", { scope: "./" })
+      .then(function (r) { return Promise.all([navigator.serviceWorker.ready, noviRadnik(r)]); }, function () { throw bezRadnika(); });
+  }
+  /** čeka da nov radnik preuzme posao (najviše 5 s; posle toga ekran radi i sa starim, samo bez slika koje fale) */
+  function noviRadnik(r) {
+    var n = r && (r.installing || r.waiting);
+    if (!n) return Promise.resolve();
+    return new Promise(function (ok) {
+      setTimeout(ok, 5000);
+      n.addEventListener("statechange", function () { if (n.state === "activated" || n.state === "redundant") ok(); });
+    });
   }
   var TIP = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", json: "application/json; charset=utf-8" };
   function upisiFajlove(fajlovi) {
@@ -519,9 +556,9 @@
         var bp = BP.napravi(stavke, j.paket, kupac ? { kupac: true } : undefined);
         return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter)).then(function (pr) {
           var fajlovi = {};
-          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = k === "biblioteka/Katalog.dc.html" ? stilTelefona(oznaciMestoModela(ispraviOkvir(j.fajlovi[k]))) : j.fajlovi[k]; });
+          Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = slikeKadSeVide(k, k === "biblioteka/Katalog.dc.html" ? stilTelefona(oznaciMestoModela(ispraviOkvir(j.fajlovi[k]))) : j.fajlovi[k]); });
           Object.keys(pr.fajlovi).forEach(function (k) { fajlovi["biblioteka/" + k] = pr.fajlovi[k]; });
-          return upisiFajlove(fajlovi).then(function () { return dopuniSlike(j, pr.fajlovi); }).then(function () {
+          return upisiFajlove(fajlovi).then(function () {
             var poSifri = {};
             stavke.forEach(function (s) { poSifri[s.sifra] = s; });
             return { BP: BP, bp: bp, stavke: stavke, poSifri: poSifri, pr: pr };
