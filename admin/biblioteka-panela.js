@@ -1150,7 +1150,7 @@
         telo.appendChild(poPlanu(s, red, crtaj));
         telo.appendChild(A.dugme("Dodeli nalogu", { klasa: "pri", ikona: "plus", stil: "width:100%;height:40px;margin:6px 0 4px", na: function () { dodeliNalogu(s); } }));
         telo.appendChild(el("h4", { tekst: "Ko ima ovu stavku", stil: "margin:14px 0 8px" }));
-        if (red.objavljena == null && (prava.length || red.osnovni)) telo.appendChild(el("p", { klasa: "note", stil: "margin-bottom:8px;background:var(--warnbg);color:var(--warn)", tekst: "Stavka još nije objavljena. Nalozi je vide tek kad je objaviš." }));
+        if (red.objavljena == null && (prava.length || red.osnovni)) telo.appendChild(el("p", { klasa: "note", stil: "margin-bottom:8px;background:var(--warnbg);color:var(--warn)", tekst: "Stavka još nikome nije stigla. Označi je kao proverenu i dodeli ponovo." }));
         if (red.osnovni) telo.appendChild(el("p", { stil: "color:var(--mut);margin-bottom:6px", tekst: "Svi korisnici, kroz osnovni paket." }));
         if ((red.planovi || []).length && !red.osnovni) {
           var poPl = red.firmiPoPlanu || {};
@@ -1174,7 +1174,7 @@
         var poslednja = (red.verzije || []).filter(function (v) { return v.verzija === red.verzija; })[0];
         telo.appendChild(el("div", { klasa: "prag", stil: "justify-content:space-between" },
           el("div", null, el("b", { tekst: "v" + red.verzija }), document.createTextNode(poslednja ? " · poslednja izmena " + A.datum(poslednja.napravljeno) : ""),
-            radna ? el("div", { stil: "font-size:12px;color:var(--mut)", tekst: "Firme imaju v" + red.objavljena + ". Nova verzija stiže tek kad je objaviš." }) : null),
+            radna ? el("div", { stil: "font-size:12px;color:var(--mut)", tekst: "Firme imaju v" + red.objavljena + ". Nova verzija stiže kad je objaviš ili ponovo dodeliš." }) : null),
           A.dugme("Objavi novu verziju", { klasa: "sm", disabled: !radna, title: radna ? "" : "Prvo izmeni stavku na ekranu i sačuvaj — nastaje nova verzija.", na: function () {
             if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
             A.potvrdi({ naslov: "Objavi v" + red.verzija, dugme: "Objavi", uspeh: "Nova verzija je objavljena",
@@ -1243,23 +1243,25 @@
         el("span", { tekst: "Zajedno sa " + deo.length + (deo.length === 1 ? " stavkom koju koristi" : " stavki koje koristi") + " (" +
           deo.slice(0, 4).map(function (x) { return x.sifra; }).join(", ") + (deo.length > 4 ? "…" : "") + ")" })));
     }
-    if (red.objavljena == null) kutija.appendChild(el("p", { klasa: "note", stil: "margin-top:8px;background:var(--warnbg);color:var(--warn)", tekst: "Firme je dobijaju tek kad je objaviš." }));
+    if (red.objavljena == null || red.objavljena !== red.verzija) kutija.appendChild(el("p", { klasa: "note", stil: "margin-top:8px;background:var(--warnbg);color:var(--warn)", tekst: "Uključivanjem plana objavljuje se i v" + red.verzija + "." }));
     return kutija;
   }
   function dodeliNalogu(s) {
     if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
-    /** 24.12.2026 (server `infra28_m1`): zelena stavka novog modela dodelom se objavljuje zajedno sa delovima */
-    var objavljujeSe = /^(stavkaOkova|fiokaKomplet|kombinacijaFioke)$/.test(s.kategorija || "");
+    /** 24.12.2026 (server `infra28_m2`): zelena stavka bilo koje vrste uvek stiže; dodela je objavi, vrati iz arhive i pošalje sa delovima */
+    var objavljujeSe = s.objavljena == null || s.objavljena !== s.verzija;
     var izabrane = {};
     var trazi = el("input", { klasa: "in", id: "fq", stil: "width:100%;margin-bottom:8px", placeholder: "Nađi nalog po imenu firme ili mejlu…" });
     var lista = el("div", { id: "flist", stil: "max-height:320px;overflow:auto" }, A.ucitavanje());
     var imaju = {};
+    /** dodeljena ranije, a nije stigla (neobjavljena, starija verzija ili arhiva): takav nalog može ponovo da se izabere */
+    var stigla = true;
     /** 20.12.2026 (odluka glavne, B): povezane stavke (kant uz dekor, šema i alati uz okov…) dodeljuju se zajedno — spisak pre dodele */
     var povezane = el("div", { id: "fpov", stil: "margin-bottom:8px" });
     var telo = el("div", null,
       el("p", { stil: "margin-bottom:10px" }, document.createTextNode("Stavka: "), el("b", { tekst: s.naziv || s.sifra }), el("span", { stil: "color:var(--mut)", tekst: " · " + s.sifra })),
       povezane, trazi, lista,
-      el("p", { klasa: "note", stil: "margin-top:12px", tekst: "Stavka se kod naloga pojavljuje pri sledećem otvaranju programa, u istoj kategoriji, podešena kao ovde" + (s.objavljena != null ? "." : objavljujeSe ? ". Dodelom se i objavljuje." : " — tek kad je objaviš.") }));
+      el("p", { klasa: "note", stil: "margin-top:12px", tekst: "Stavka se kod naloga pojavljuje pri sledećem otvaranju programa, u istoj kategoriji, podešena kao ovde" + "." + (objavljujeSe ? " Dodelom se i objavljuje." : "") + (s.povucena ? " Dodelom se vraća iz arhive." : "") }));
     var p = A.prozor({ naslov: "Dodeli nalogu", telo: telo, dugmad: [
       { tekst: "Odustani" },
       { tekst: "Dodeli", klasa: "pri", na: function () {
@@ -1275,33 +1277,29 @@
       var pov = (r && r.povezane) || [], nema = (r && r.nema) || [];
       brojPovezanih = pov.length;
       var opis = function (x) { return x.sifra + " (" + x.zasto + ")"; };
-      if (objavljujeSe) {
-        var zaObjavu = nema.filter(function (x) { return x.razlog === "nije objavljena"; });
-        nema = nema.filter(function (x) { return x.razlog !== "nije objavljena"; });
-        pov = pov.concat(zaObjavu);
-        brojPovezanih = pov.length;
-      }
       if (pov.length) povezane.appendChild(el("p", { klasa: "note", tekst: "Dodeljuje se zajedno: " + pov.map(opis).join(", ") + "." }));
       if (nema.length) povezane.appendChild(el("p", { klasa: "note", stil: "margin-top:6px;background:var(--warnbg);color:var(--warn)",
-        tekst: (objavljujeSe ? "Stavka ne može da se dodeli dok joj fali: " : "Nije na serveru, pa se ne dodeljuje: ") +
-          nema.map(function (x) { return opis(x) + " — " + x.razlog; }).join(", ") + (objavljujeSe ? "." : ". Stavka se dodeljuje i bez toga.") }));
-    }, function () { povezane.appendChild(el("p", { klasa: "note", stil: "background:var(--warnbg);color:var(--warn)", tekst: "Spisak povezanih stavki nije učitan; povezane se dodeljuju i dalje (server)." })); });
+        tekst: "Stavka ne može da se dodeli, na serveru nema: " + nema.map(opis).join(", ") + "." }));
+    }, function () { povezane.appendChild(el("p", { klasa: "note", stil: "background:var(--warnbg);color:var(--warn)", tekst: "Spisak povezanih stavki nije učitan; povezane se ipak dodeljuju." })); });
     var tajmer = 0;
     function nadji() {
       return Promise.all([A.rpc("admin_firme", { p_trazi: trazi.value.trim() || null, p_stanje: null, p_plan: null, p_zemlja: null }),
         Object.keys(imaju).length ? Promise.resolve(null) : A.rpc("admin_bib_stavka", { p_id: s.id })]).then(function (x) {
-        if (x[1]) (x[1].prava || []).forEach(function (f) { imaju[f.firma] = true; });
+        if (x[1]) {
+          (x[1].prava || []).forEach(function (f) { imaju[f.firma] = true; });
+          stigla = x[1].objavljena != null && x[1].objavljena === x[1].verzija && !x[1].povucena;
+        }
         isprazni(lista);
         var firme = x[0] || [];
         if (!firme.length) { lista.appendChild(el("p", { stil: "color:var(--mut);padding:8px 0", tekst: "Nema naloga za ovu pretragu." })); return; }
         firme.slice(0, 80).forEach(function (f) {
           var ima = !!imaju[f.firma_id];
           var cb = el("input", { type: "checkbox", value: f.firma_id });
-          if (ima) { cb.checked = true; cb.disabled = true; } else if (izabrane[f.firma_id]) cb.checked = true;
+          if (ima && stigla) { cb.checked = true; cb.disabled = true; } else if (izabrane[f.firma_id]) cb.checked = true;
           cb.addEventListener("change", function () { izabrane[f.firma_id] = cb.checked; });
           lista.appendChild(el("label", { klasa: "chk" }, cb, document.createTextNode(" "), el("b", { tekst: f.naziv || "—" }),
             el("small", { stil: "color:var(--mut);margin-left:6px", tekst: f.mejl || "" }),
-            el("small", { stil: "margin-left:auto;color:var(--mut)", tekst: ima ? "već ima" : [A.zemlja(f.zemlja), f.plan].filter(Boolean).join(" · ") })));
+            el("small", { stil: "margin-left:auto;color:var(--mut)", tekst: ima ? (stigla ? "već ima" : "dodeljeno, nije stiglo") : [A.zemlja(f.zemlja), f.plan].filter(Boolean).join(" · ") })));
         });
       }, function (g) { isprazni(lista).appendChild(A.greskaEkrana(g, nadji)); });
     }

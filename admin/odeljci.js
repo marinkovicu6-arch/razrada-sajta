@@ -656,17 +656,21 @@
     return deo;
   };
 
-  /* ——————————————————————————— izbor objavljene stavke (firma i zahtevi) ——————————————————————————— */
+  /* ——————————————————————————— izbor stavke za dodelu (firma i zahtevi) ——————————————————————————— */
   function izborStavke(o) {
     var q = unos({ placeholder: "Nađi stavku po nazivu ili šifri…", stil: "width:100%;margin-bottom:8px", "aria-label": "Pretraga stavki" });
     var lista = el("div", { klasa: "lista-izbora" });
     var izabrana = null, ucitano = null;
+    /** crvena stavka se ne dodeljuje (24.12.2026); server bez polja `provereno` → sve po starom */
+    function crvena(s) { return s.provereno !== undefined && !s.provereno; }
     /** spisak se čita jednom (sa podacima, da se delovi okova razlikuju od stavki), a pretraga radi nad njim */
     function stavke() {
       if (!ucitano) {
         ucitano = Promise.all([A.rpc("admin_bib_sve"), kategorije()]).then(function (x) {
           var sve = x[0] || [], deo = A.deloviOkova(sve);
-          return [sve.filter(function (s) { return s.stanje === "objavljeno" && !s.povucena && !deo[s.sifra]; }), x[1]];
+          // zelena se nudi i kad nije objavljena, jer je dodela objavi (infra28_m2); crvena se vidi, ali se ne bira i ide na kraj
+          var nudi = sve.filter(function (s) { return (s.provereno !== undefined || s.stanje === "objavljeno") && !s.povucena && !deo[s.sifra]; });
+          return [nudi.filter(function (s) { return !crvena(s); }).concat(nudi.filter(crvena)), x[1]];
         });
         ucitano.catch(function () { ucitano = null; });
       }
@@ -681,14 +685,13 @@
         var trazeno = t.toLowerCase(), nadjene = x[0].filter(function (s) { return !t || ((s.naziv || "") + "\n" + s.sifra).toLowerCase().indexOf(trazeno) >= 0; });
         var r = nadjene.slice(0, 150), km = x[1];
         if (nadjene.length > r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:6px 10px", tekst: "Prikazano prvih " + r.length + " od " + nadjene.length + ". Za ostale upiši naziv ili šifru." }));
-        if (!r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:10px", tekst: "Nema objavljenih stavki za ovu pretragu." }));
+        if (!r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:10px", tekst: "Nema stavki za ovu pretragu." }));
         r.forEach(function (s) {
-          // crvena stavka se ne dodeljuje (24.12.2026); server bez polja `provereno` → sve po starom
-          var ima = o.imaju && o.imaju[s.id], crvena = s.provereno !== undefined && !s.provereno;
-          var rb = el("input", { type: "radio", name: "stavka", value: s.id, disabled: ima || crvena ? true : null });
+          var ima = o.imaju && o.imaju[s.id], nije = crvena(s);
+          var rb = el("input", { type: "radio", name: "stavka", value: s.id, disabled: ima || nije ? true : null });
           rb.addEventListener("change", function () { izabrana = s; });
           lista.appendChild(el("label", { klasa: "chk" }, rb, el("span", { tekst: s.naziv || s.sifra }),
-            el("small", { stil: "margin-left:auto;color:var(--mut);text-align:right", tekst: ima ? "već ima" : crvena ? "nije provereno" : [s.sifra, katNaziv(km, s.kategorija)].filter(Boolean).join(" · ") })));
+            el("small", { stil: "margin-left:auto;color:var(--mut);text-align:right", tekst: ima ? "već ima" : nije ? "nije provereno" : [s.sifra, katNaziv(km, s.kategorija)].filter(Boolean).join(" · ") })));
         });
       }, function (g) { isprazni(lista).appendChild(el("p", { klasa: "greska", stil: "padding:10px", tekst: g.message })); });
     }
