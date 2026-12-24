@@ -338,16 +338,34 @@
    * PRIJAVA LOZINKOM U SAMOM PANELU (19.12.): panel ne zavisi od strana sajta (strane za prijavu), pa na adresu panela ide samo
    * `admin/` + `podesavanje.js`, `tekstovi.js`, `razrada.js` i logo. Posle lozinke ide isti ulaz (kod sa telefona, admin).
    */
+  /** tačno jedan @, bez beline unutra („mejl mejl" kad ga telefon ubaci dvaput `trim` ne popravlja) */
+  function ispravanMejl(v) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v).trim()); }
+  /** u polju lozinke je izgleda i mejl: @ i belina, ceo upisani mejl, ili više od 72 znaka (server duže ne prima) */
+  function sumnjivaLozinka(v, mejl) {
+    var m = String(mejl).trim().toLowerCase();
+    return (/@/.test(v) && /\s/.test(v)) || v.length > 72 || (!!m && v.toLowerCase().indexOf(m) >= 0);
+  }
+  function poljeMejla() {
+    return el("input", { klasa: "in", id: "mejl", type: "email", autocomplete: "username", inputmode: "email", autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: "Mejl", "aria-label": "Mejl" });
+  }
   function naPrijavu() {
     var k = karticaUlaza();
     k.appendChild(el("h1", { tekst: "Admin panel" }));
     k.appendChild(el("p", { tekst: "Prijavi se svojim RAZRADA nalogom. Posle lozinke panel traži i kod sa telefona." }));
-    var mejl = el("input", { klasa: "in", id: "mejl", type: "email", autocomplete: "username", placeholder: "Mejl", "aria-label": "Mejl" });
+    var mejl = poljeMejla(), upozorenaLozinka = null;
     var lozinka = el("input", { klasa: "in", id: "lozinka", type: "password", autocomplete: "current-password", placeholder: "Lozinka", "aria-label": "Lozinka", stil: "margin-top:8px" });
     var poruka = el("div", { klasa: "greska", role: "alert" });
     var b = A.dugme("Prijavi se", { klasa: "pri" });
     var posalji = function () {
       if (!mejl.value.trim() || !lozinka.value) { poruka.textContent = "Upiši mejl i lozinku."; return; }
+      if (!ispravanMejl(mejl.value)) { poruka.textContent = "Mejl nije ispravno upisan (proveri da nije upisan dvaput)."; mejl.focus(); return; }
+      /* samo upozorenje: ko stvarno ima takvu lozinku, drugi pritisak sa istom lozinkom je šalje */
+      if (upozorenaLozinka !== lozinka.value && sumnjivaLozinka(lozinka.value, mejl.value)) {
+        upozorenaLozinka = lozinka.value;
+        poruka.textContent = "Proveri polje lozinke: izgleda da je u njemu i mejl. Ako je lozinka tačna, pritisni „Prijavi se“ još jednom.";
+        lozinka.focus(); return;
+      }
+      upozorenaLozinka = null;
       b.disabled = true; poruka.textContent = "";
       R.prijava(mejl.value, lozinka.value).then(function (r) {
         lozinka.value = "";
