@@ -54,6 +54,7 @@
     obavestenja: '<path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13ZM8.5 17.5h3"/>',
     dnevnik: '<path d="M6 5.5h10M6 10h10M6 14.5h10M3 5.5v.1M3 10v.1M3 14.5v.1"/>',
     box: '<path d="m10 2.5 6.5 3.6v7.8L10 17.5l-6.5-3.6V6.1ZM3.5 6.1 10 9.8l6.5-3.7M10 9.8v7.7"/>',
+    oko: '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10Z"/><circle cx="10" cy="10" r="2.5"/>',
     x: '<path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/>',
     back: '<path d="m12 5-5 5 5 5"/>',
     plus: '<path d="M10 4.5v11M4.5 10h11"/>',
@@ -353,10 +354,22 @@
     k.appendChild(el("h1", { tekst: "Admin panel" }));
     k.appendChild(el("p", { tekst: "Prijavi se svojim RAZRADA nalogom. Posle lozinke panel traži i kod sa telefona." }));
     var mejl = poljeMejla(), upozorenaLozinka = null;
-    var lozinka = el("input", { klasa: "in", id: "lozinka", type: "password", autocomplete: "current-password", placeholder: "Lozinka", "aria-label": "Lozinka", stil: "margin-top:8px" });
+    var lozinka = el("input", { klasa: "in", id: "lozinka", type: "password", autocomplete: "current-password", autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: "Lozinka", "aria-label": "Lozinka", stil: "padding-right:46px" });
+    /* „oko": vidi se šta je telefon stvarno upisao */
+    var oko = el("button", { type: "button", id: "oko", "aria-label": "Prikaži lozinku", "aria-pressed": "false", stil: "position:absolute;right:0;top:0;width:44px;height:100%;border:0;background:none;color:var(--mut);cursor:pointer;display:grid;place-items:center" }, ic("oko", 20));
+    oko.addEventListener("click", function () {
+      var vidi = lozinka.type === "password";
+      lozinka.type = vidi ? "text" : "password";
+      oko.setAttribute("aria-pressed", String(vidi));
+      oko.setAttribute("aria-label", vidi ? "Sakrij lozinku" : "Prikaži lozinku");
+      oko.style.color = vidi ? "var(--acc)" : "var(--mut)";
+    });
     var poruka = el("div", { klasa: "greska", role: "alert" });
+    /* posle odbijene prijave: samo dužine poslatog, da se vidi višak znakova (nikad sadržaj) */
+    var duzine = el("p", { klasa: "mali", id: "duzine", stil: "margin:4px 0 0;color:var(--mut);font-size:12.5px" });
     var b = A.dugme("Prijavi se", { klasa: "pri" });
     var posalji = function () {
+      duzine.textContent = "";
       if (!mejl.value.trim() || !lozinka.value) { poruka.textContent = "Upiši mejl i lozinku."; return; }
       if (!ispravanMejl(mejl.value)) { poruka.textContent = "Mejl nije ispravno upisan (proveri da nije upisan dvaput)."; mejl.focus(); return; }
       /* samo upozorenje: ko stvarno ima takvu lozinku, drugi pritisak sa istom lozinkom je šalje */
@@ -367,16 +380,17 @@
       }
       upozorenaLozinka = null;
       b.disabled = true; poruka.textContent = "";
+      var poslato = "Poslato: mejl " + mejl.value.trim().length + " znakova, lozinka " + lozinka.value.length + " znakova";
       R.prijava(mejl.value, lozinka.value).then(function (r) {
         lozinka.value = "";
-        if (!r.ok) { b.disabled = false; poruka.textContent = R.porukaGreske(r) || "Prijava nije uspela."; return; }
+        if (!r.ok) { b.disabled = false; poruka.textContent = R.porukaGreske(r) || "Prijava nije uspela."; duzine.textContent = poslato; return; }
         A.aktivnost();
         ulaz();
       }, function () { b.disabled = false; poruka.textContent = "Nema veze sa serverom."; });
     };
     b.addEventListener("click", posalji);
     [mejl, lozinka].forEach(function (p) { p.addEventListener("keydown", function (e) { if (e.key === "Enter") posalji(); }); });
-    k.appendChild(mejl); k.appendChild(lozinka); k.appendChild(poruka);
+    k.appendChild(mejl); k.appendChild(el("div", { stil: "position:relative;margin-top:8px" }, lozinka, oko)); k.appendChild(poruka); k.appendChild(duzine);
     k.appendChild(el("div", { klasa: "red", stil: "margin-top:10px" }, b));
     k.appendChild(el("p", { klasa: "mali", stil: "margin-top:12px;color:var(--mut);font-size:12.5px", tekst: "Zaboravljena lozinka se menja u programu (Podešavanja › Licenca) ili na sajtu RAZRADA." }));
     setTimeout(function () { mejl.focus(); }, 30);
