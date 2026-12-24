@@ -414,7 +414,8 @@
       if (b.disabled) return;
       if (!ispravanMejl(m)) { poruka.textContent = "Mejl nije ispravno upisan (proveri da nije upisan dvaput)."; mejl.focus(); return; }
       b.disabled = true; poruka.textContent = "";
-      R.zaboravljena(m).then(function (r) {
+      /* bez `redirect_to`: server tada šalje mejl samo sa kodom; sa adresom sajta stiže dugme koje potroši kod i vodi na neobjavljenu stranu */
+      R.zahtev("/auth/v1/recover", { telo: { email: m } }).then(function (r) {
         if (!r.ok) { b.disabled = false; poruka.textContent = R.porukaGreske(r); return; }
         upisNoveLozinke(m);
       }, function () { b.disabled = false; poruka.textContent = "Nema veze sa serverom."; });
@@ -428,7 +429,7 @@
   function upisNoveLozinke(mejl) {
     var k = karticaUlaza();
     k.appendChild(el("h1", { tekst: "Nova lozinka" }));
-    k.appendChild(el("p", { tekst: "Ako nalog postoji, kod je poslat na " + mejl + ". Dugme u mejlu ne pritiskaj, samo prepiši kod." }));
+    k.appendChild(el("p", { tekst: "Ako nalog postoji, kod je poslat na " + mejl + ". Prepiši kod iz mejla (važi 1 sat)." }));
     var red = function (natpis, id, sv) {
       var i = el("input", Object.assign({ klasa: "in", id: id, autocapitalize: "off", autocorrect: "off", spellcheck: "false" }, sv));
       k.appendChild(el("div", { klasa: "f", stil: "margin-top:10px;text-align:left" }, el("label", { for: id, tekst: natpis }), i));
