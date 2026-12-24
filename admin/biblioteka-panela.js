@@ -135,12 +135,78 @@
       }));
     });
   }
-  function preuzmiEkran() {
-    if (paket) return Promise.resolve(paket);
+  /**
+   * OTPREMA EKRANA IZ FAJLA (24.12.2026, Uroš je na telefonu, bez računara): isto što radi `izvor/napravi-biblioteku.mjs`,
+   * ali sesijom već prijavljenog admina (kod iz aplikacije i pravila skladišta ostaju). Ekran je kod koji se izvršava u
+   * sesiji admina, zato panel prima SAMO fajl čiji je ceo SHA-256 upisan ovde; za svaki nov ekran upisuje se nov otisak.
+   */
+  var NOVI_EKRAN = { sha256: "03128e93affbaeaac9f4544526cf43ad6a614ee2a0e59eb29aff8214232ea0a9", napravljeno: "2026-12-24T08:40:47.033Z" };
+  function imeEkrana(sha) { return "ekran-" + sha.slice(0, 16) + ".json"; }
+  function spisakEkrana() {
     return storage("object/list/biblioteka", { metod: "POST", telo: { prefix: "panel/", limit: 100, sortBy: { column: "created_at", order: "desc" } } })
       .then(function (r) { return r.json(); })
+      .then(function (l) { return (l || []).filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); }); });
+  }
+  /** nudi se samo dok je na serveru stariji ekran od onog koji panel očekuje */
+  function cekaNoviEkran(sp) {
+    return !sp[0] || (sp[0].name !== imeEkrana(NOVI_EKRAN.sha256) && !(Date.parse(sp[0].created_at) > Date.parse(NOVI_EKRAN.napravljeno)));
+  }
+  function bajtoviFajla(f) {
+    return new Promise(function (ok, ne) {
+      var c = new FileReader();
+      c.onload = function () { ok(c.result); };
+      c.onerror = function () { ne(new Error("Fajl ne može da se pročita. Preuzmi ga ponovo.")); };
+      c.readAsArrayBuffer(f);
+    });
+  }
+  function otpremiEkran(f) {
+    var ime = imeEkrana(NOVI_EKRAN.sha256), j = null;
+    return bajtoviFajla(f).then(function (b) {
+      return crypto.subtle.digest("SHA-256", b).then(function (h) {
+        var sha = Array.prototype.map.call(new Uint8Array(h), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+        if (sha !== NOVI_EKRAN.sha256) throw new Error("Ovo nije pravi fajl ili nije preuzet do kraja. Izaberi fajl „" + ime + "“.");
+        j = JSON.parse(new TextDecoder().decode(b));
+        if (j.oblik !== 1 || !j.fajlovi || !j.most) throw new Error("Ovaj fajl nije ekran Biblioteke.");
+        return R.sesija();
+      }).then(function (t) {
+        if (!t) throw new Error("Prijava je istekla. Prijavi se ponovo.");
+        return fetch(P.supabase + "/storage/v1/object/biblioteka/panel/" + ime, { method: "POST", headers: { apikey: P.javniKljuc, authorization: "Bearer " + t, "content-type": "application/json" }, body: b })
+          .catch(function () { throw new Error("Nema veze sa serverom. Pokušaj ponovo."); });
+      });
+    }).then(function (r) {
+      if (r.ok) return;
+      return r.text().then(function (t) {
+        if (r.status === 409 || /already exists|Duplicate/i.test(t)) return; // već je na serveru
+        throw new Error(r.status === 401 || r.status === 403 || /row-level security/i.test(t) ? "Server nije dozvolio otpremu. Odjavi se i prijavi ponovo, sa kodom." : "Ekran nije poslat (" + r.status + "). Pokušaj ponovo.");
+      });
+    }).then(spisakEkrana).then(function (sp) {
+      if (!sp.some(function (o) { return o.name === ime; })) throw new Error("Ekran nije stigao na server. Pokušaj ponovo.");
+      // stari se sklanja tek kad je nov potvrđen na serveru; ako brisanje ne uspe, panel ionako uzima najnoviji
+      var stari = sp.filter(function (o) { return o.name !== ime; }).map(function (o) { return "panel/" + o.name; });
+      return stari.length ? storage("object/biblioteka", { metod: "DELETE", telo: { prefixes: stari } }).catch(function () { return null; }) : null;
+    }).then(function () { return window.caches ? caches.delete(SKLADISTE) : null; }).then(function () { paket = j; mostUcitan = null; });
+  }
+  function trakaOtpreme(posle) {
+    var izbor = el("input", { type: "file", id: "fajl-ekrana", stil: "display:none", "aria-label": "Fajl ekrana Biblioteke" });
+    var poruka = el("div", { klasa: "greska", role: "alert" });
+    var b = A.dugme("Otpremi ekran iz fajla", { klasa: "pri", ikona: "up", na: function () { izbor.click(); } });
+    izbor.addEventListener("change", function () {
+      var f = izbor.files && izbor.files[0];
+      if (!f || b.disabled) return;
+      b.disabled = true; poruka.textContent = "Šaljem ekran na server…";
+      otpremiEkran(f).then(function () { A.toast("Nov ekran Biblioteke je na serveru."); posle(); },
+        function (g) { b.disabled = false; izbor.value = ""; poruka.textContent = (g && g.message) || String(g); });
+    });
+    return el("div", { klasa: "panel", id: "traka-ekrana" }, el("div", { klasa: "pad" },
+      el("b", { tekst: "Nov ekran Biblioteke je spreman" }),
+      el("p", { stil: "margin:4px 0 10px;color:var(--mut)", tekst: "Na serveru je još stari. Izaberi fajl „" + imeEkrana(NOVI_EKRAN.sha256) + "“ koji ti je poslat." }),
+      b, izbor, poruka));
+  }
+  function preuzmiEkran() {
+    if (paket) return Promise.resolve(paket);
+    return spisakEkrana()
       .then(function (spisak) {
-        var f = (spisak || []).filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); })[0];
+        var f = spisak[0];
         if (!f) { var g = new Error("NEMA_EKRANA"); g.nemaEkrana = true; throw g; }
         return storage("object/authenticated/biblioteka/panel/" + encodeURIComponent(f.name)).then(function (r) { return r.json(); });
       })
@@ -1238,6 +1304,9 @@
     koren.appendChild(A.zaglavlje("Biblioteka", brojStavki(st.stavke.length) + " " + TEKST.naServeru,
       A.dugme("Uvoz iz Excela", { ikona: "up", na: uvozTelefon }),
       A.dugme(TEKST.punEkran, { ikona: "biblioteka", na: function () { otvoriPun(null); } })));
+    var mestoTrake = el("div");
+    koren.appendChild(mestoTrake);
+    spisakEkrana().then(function (sp) { if (mestoTrake.isConnected && cekaNoviEkran(sp)) mestoTrake.appendChild(trakaOtpreme(function () { otvoriPun(null); })); }, function () { return null; });
     var trazi = el("input", { klasa: "in", type: "search", placeholder: TEKST.traziStavku, "aria-label": TEKST.traziStavku, autocomplete: "off" });
     trazi.value = tel.trazi;
     koren.appendChild(el("div", { klasa: "tr" }, trazi));
