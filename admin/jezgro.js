@@ -392,8 +392,124 @@
     [mejl, lozinka].forEach(function (p) { p.addEventListener("keydown", function (e) { if (e.key === "Enter") posalji(); }); });
     k.appendChild(mejl); k.appendChild(el("div", { stil: "position:relative;margin-top:8px" }, lozinka, oko)); k.appendChild(poruka); k.appendChild(duzine);
     k.appendChild(el("div", { klasa: "red", stil: "margin-top:10px" }, b));
-    k.appendChild(el("p", { klasa: "mali", stil: "margin-top:12px;color:var(--mut);font-size:12.5px", tekst: "Zaboravljena lozinka se menja u programu (Podešavanja › Licenca) ili na sajtu RAZRADA." }));
+    k.appendChild(el("div", { klasa: "red", stil: "margin-top:10px" }, A.dugme("Zaboravljena lozinka", { klasa: "gh", na: function () { zaboravljenaLozinka(mejl.value.trim()); } })));
     setTimeout(function () { mejl.focus(); }, 30);
+  }
+
+  /* ——— zaboravljena lozinka: kod iz mejla + kod iz aplikacije + nova lozinka ——— */
+  /**
+   * Nalog sa uključenim kodom iz aplikacije server pušta da promeni lozinku SAMO u sesiji potvrđenoj i tim kodom (aal2), pa
+   * program (koji traži samo kod iz mejla) admin nalogu ne može da je promeni. Sesija iz koda živi samo u ovoj promenljivoj dok
+   * lozinka nije upisana; „Nazad" je gasi. Kod iz mejla važi jednom: kad kod iz aplikacije ili lozinka ne prođu, isti pokušaj se nastavlja.
+   */
+  function zaboravljenaLozinka(pocetni) {
+    var k = karticaUlaza();
+    k.appendChild(el("h1", { tekst: "Nova lozinka" }));
+    k.appendChild(el("p", { tekst: "Upiši mejl naloga. Stići će ti mejl sa kodom." }));
+    var mejl = poljeMejla(), poruka = el("div", { klasa: "greska", role: "alert" });
+    mejl.value = pocetni || "";
+    var b = A.dugme("Pošalji kod na mejl", { klasa: "pri" });
+    var posalji = function () {
+      var m = mejl.value.trim();
+      if (b.disabled) return;
+      if (!ispravanMejl(m)) { poruka.textContent = "Mejl nije ispravno upisan (proveri da nije upisan dvaput)."; mejl.focus(); return; }
+      b.disabled = true; poruka.textContent = "";
+      R.zaboravljena(m).then(function (r) {
+        if (!r.ok) { b.disabled = false; poruka.textContent = R.porukaGreske(r); return; }
+        upisNoveLozinke(m);
+      }, function () { b.disabled = false; poruka.textContent = "Nema veze sa serverom."; });
+    };
+    b.addEventListener("click", posalji);
+    mejl.addEventListener("keydown", function (e) { if (e.key === "Enter") posalji(); });
+    k.appendChild(mejl); k.appendChild(poruka);
+    k.appendChild(el("div", { klasa: "red", stil: "margin-top:10px" }, b, el("span", { klasa: "sp" }), A.dugme("Nazad na prijavu", { na: naPrijavu })));
+    setTimeout(function () { mejl.focus(); }, 30);
+  }
+  function upisNoveLozinke(mejl) {
+    var k = karticaUlaza();
+    k.appendChild(el("h1", { tekst: "Nova lozinka" }));
+    k.appendChild(el("p", { tekst: "Ako nalog postoji, kod je poslat na " + mejl + ". Dugme u mejlu ne pritiskaj, samo prepiši kod." }));
+    var red = function (natpis, id, sv) {
+      var i = el("input", Object.assign({ klasa: "in", id: id, autocapitalize: "off", autocorrect: "off", spellcheck: "false" }, sv));
+      k.appendChild(el("div", { klasa: "f", stil: "margin-top:10px;text-align:left" }, el("label", { for: id, tekst: natpis }), i));
+      return i;
+    };
+    var izMejla = red("Kod iz mejla", "kod-mejl", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "12" });
+    var izAplikacije = red("Kod iz aplikacije (Google Authenticator)", "kod-app", { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "7" });
+    var nova = red("Nova lozinka (najmanje 8 znakova)", "nova", { type: "password", autocomplete: "new-password" });
+    var ponovo = red("Nova lozinka, još jednom", "ponovo", { type: "password", autocomplete: "new-password" });
+    var vidi = el("input", { type: "checkbox", id: "vidi" });
+    vidi.addEventListener("change", function () { nova.type = ponovo.type = vidi.checked ? "text" : "password"; });
+    k.appendChild(el("label", { stil: "display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--mut)" }, vidi, el("span", { tekst: "Prikaži lozinku" })));
+    var poruka = el("div", { klasa: "greska", role: "alert" });
+    var b = A.dugme("Sačuvaj i uđi", { klasa: "pri" });
+    var t = null; /* sesija iz koda: { access_token, refresh_token… } — nikad u skladištu pre upisane lozinke */
+    var kodJePrimljen = false, potvrdjenKod = false, gotovo = false;
+    var stani = function (tekst, polje) { var g = new Error(tekst); g.polje = polje; g.nasa = true; throw g; };
+    var saKodom = function (put, metod, telo) { return R.zahtev("/auth/v1/" + put, { metod: metod, sesija: t.access_token, telo: telo }); };
+    var sesijaIzMejla = function () {
+      if (kodJePrimljen) return Promise.resolve();
+      return R.zahtev("/auth/v1/verify", { telo: { type: "recovery", email: mejl, token: izMejla.value.replace(/\D/g, "") } }).then(function (r) {
+        if (r.status === 429) stani(R.porukaGreske(r));
+        if (r.status >= 500) stani("Nešto nije uspelo (" + r.status + "). Pokušaj ponovo.");
+        if (!r.ok || !r.j || !r.j.access_token) stani("Kod iz mejla nije tačan ili je istekao.", izMejla);
+        t = r.j; kodJePrimljen = true; izMejla.disabled = true;
+      });
+    };
+    var kodAplikacije = function () {
+      if (potvrdjenKod) return Promise.resolve();
+      return saKodom("user", "GET").then(function (r) {
+        if (!r.ok) throw greskaIz(r);
+        var f = ((r.j && r.j.factors) || []).filter(function (x) { return x.factor_type === "totp" && x.status === "verified"; })[0];
+        if (!f) { potvrdjenKod = true; return; }
+        var kod = izAplikacije.value.replace(/\D/g, "");
+        if (kod.length !== 6) stani("Upiši i kod iz aplikacije (6 cifara).", izAplikacije);
+        return saKodom("factors/" + f.id + "/challenge", "POST", {}).then(function (c) {
+          if (!c.ok || !c.j || !c.j.id) throw greskaIz(c);
+          return saKodom("factors/" + f.id + "/verify", "POST", { challenge_id: c.j.id, code: kod });
+        }).then(function (v) {
+          if (v.status === 429) stani(R.porukaGreske(v));
+          if (!v.ok || !v.j || !v.j.access_token) { izAplikacije.value = ""; stani("Kod iz aplikacije nije tačan. Sačekaj sledeći broj i upiši ga.", izAplikacije); }
+          t = v.j; potvrdjenKod = true; izAplikacije.disabled = true;
+        });
+      });
+    };
+    var posalji = function () {
+      if (b.disabled) return;
+      poruka.textContent = "";
+      var greska = !kodJePrimljen && !/^\d{6,10}$/.test(izMejla.value.replace(/\s/g, "")) ? ["Upiši kod iz mejla (samo brojevi).", izMejla]
+        : nova.value.length < 8 ? ["Lozinka mora imati najmanje 8 znakova.", nova]
+          : sumnjivaLozinka(nova.value, mejl) ? ["Proveri polje lozinke: izgleda da je u njemu i mejl.", nova]
+            : nova.value !== ponovo.value ? ["Nove lozinke nisu iste.", ponovo] : null;
+      if (greska) { poruka.textContent = greska[0]; greska[1].focus(); return; }
+      var lozinka = nova.value;
+      b.disabled = true;
+      sesijaIzMejla().then(kodAplikacije).then(function () {
+        return R.novaLozinka(t.access_token, lozinka);
+      }).then(function (r) {
+        if (!r.ok) stani(R.porukaGreske(r), nova);
+        gotovo = true; nova.value = ponovo.value = "";
+        R.sacuvajSesiju(t); t = null;
+        A.aktivnost();
+        A.toast("Lozinka je promenjena.");
+        ulaz();
+      }).catch(function (g) {
+        if (gotovo) return ulazGreska(g);
+        b.disabled = false;
+        poruka.textContent = g && g.bezVeze ? "Nema veze sa serverom." : (g && g.message) || "Nešto nije uspelo.";
+        if (g && g.polje) g.polje.focus();
+      });
+    };
+    var nazad = function () {
+      if (t) R.zahtev("/auth/v1/logout?scope=local", { sesija: t.access_token }).catch(function () { return null; });
+      t = null;
+      naPrijavu();
+    };
+    b.addEventListener("click", posalji);
+    [izMejla, izAplikacije, nova, ponovo].forEach(function (p) { p.addEventListener("keydown", function (e) { if (e.key === "Enter") posalji(); }); });
+    k.appendChild(poruka);
+    k.appendChild(el("div", { klasa: "red", stil: "margin-top:10px" }, b, el("span", { klasa: "sp" }), A.dugme("Nazad na prijavu", { na: nazad })));
+    setTimeout(function () { izMejla.focus(); }, 30);
   }
   function tokenPodaci(t) {
     try { return JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { return {}; }
