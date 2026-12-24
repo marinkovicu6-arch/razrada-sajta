@@ -1248,6 +1248,8 @@
   }
   function dodeliNalogu(s) {
     if (nijeProverena(s)) { A.toast(TEKST.nijeProverena); return; }
+    /** 24.12.2026 (server `infra28_m1`): zelena stavka novog modela dodelom se objavljuje zajedno sa delovima */
+    var objavljujeSe = /^(stavkaOkova|fiokaKomplet|kombinacijaFioke)$/.test(s.kategorija || "");
     var izabrane = {};
     var trazi = el("input", { klasa: "in", id: "fq", stil: "width:100%;margin-bottom:8px", placeholder: "Nađi nalog po imenu firme ili mejlu…" });
     var lista = el("div", { id: "flist", stil: "max-height:320px;overflow:auto" }, A.ucitavanje());
@@ -1257,7 +1259,7 @@
     var telo = el("div", null,
       el("p", { stil: "margin-bottom:10px" }, document.createTextNode("Stavka: "), el("b", { tekst: s.naziv || s.sifra }), el("span", { stil: "color:var(--mut)", tekst: " · " + s.sifra })),
       povezane, trazi, lista,
-      el("p", { klasa: "note", stil: "margin-top:12px", tekst: "Stavka se kod naloga pojavljuje pri sledećem otvaranju programa, u istoj kategoriji, podešena kao ovde" + (s.objavljena == null ? " — tek kad je objaviš." : ".") }));
+      el("p", { klasa: "note", stil: "margin-top:12px", tekst: "Stavka se kod naloga pojavljuje pri sledećem otvaranju programa, u istoj kategoriji, podešena kao ovde" + (s.objavljena != null ? "." : objavljujeSe ? ". Dodelom se i objavljuje." : " — tek kad je objaviš.") }));
     var p = A.prozor({ naslov: "Dodeli nalogu", telo: telo, dugmad: [
       { tekst: "Odustani" },
       { tekst: "Dodeli", klasa: "pri", na: function () {
@@ -1273,9 +1275,16 @@
       var pov = (r && r.povezane) || [], nema = (r && r.nema) || [];
       brojPovezanih = pov.length;
       var opis = function (x) { return x.sifra + " (" + x.zasto + ")"; };
+      if (objavljujeSe) {
+        var zaObjavu = nema.filter(function (x) { return x.razlog === "nije objavljena"; });
+        nema = nema.filter(function (x) { return x.razlog !== "nije objavljena"; });
+        pov = pov.concat(zaObjavu);
+        brojPovezanih = pov.length;
+      }
       if (pov.length) povezane.appendChild(el("p", { klasa: "note", tekst: "Dodeljuje se zajedno: " + pov.map(opis).join(", ") + "." }));
       if (nema.length) povezane.appendChild(el("p", { klasa: "note", stil: "margin-top:6px;background:var(--warnbg);color:var(--warn)",
-        tekst: "Nije na serveru, pa se ne dodeljuje: " + nema.map(function (x) { return opis(x) + " — " + x.razlog; }).join(", ") + ". Stavka se dodeljuje i bez toga." }));
+        tekst: (objavljujeSe ? "Stavka ne može da se dodeli dok joj fali: " : "Nije na serveru, pa se ne dodeljuje: ") +
+          nema.map(function (x) { return opis(x) + " — " + x.razlog; }).join(", ") + (objavljujeSe ? "." : ". Stavka se dodeljuje i bez toga.") }));
     }, function () { povezane.appendChild(el("p", { klasa: "note", stil: "background:var(--warnbg);color:var(--warn)", tekst: "Spisak povezanih stavki nije učitan; povezane se dodeljuju i dalje (server)." })); });
     var tajmer = 0;
     function nadji() {
