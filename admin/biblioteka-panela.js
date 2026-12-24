@@ -43,9 +43,13 @@
     prikaziJos: "Prikaži još",
     uvozPriprema: "Pripremam uvoz…",
     uvozBezEkrana: "Uvoz još ne može: ekran Biblioteke nije na serveru.",
-    izmenaNaPunom: "Mere, rupe, cene i ostale podatke stavke menjaš na punom ekranu Biblioteke (isti kao na računaru).",
-    punEkran: "Pun ekran",
-    otvoriNaPunom: "Otvori na punom ekranu",
+    izmenaNaEkranu: "Mere, rupe, cene i ostale podatke stavke menjaš na ekranu Biblioteke, kad se učita.",
+    // jedan klik → prava Biblioteka (24.12.2026)
+    ucitavam: "Učitavam Biblioteku…", nazad: "Nazad", radnje: "Radnje", biblioteka: "Biblioteka",
+    nijeUcitana: "Biblioteka se nije učitala", nijeUcitanaOpis: "Ispod je spisak stavki sa servera. Ništa nije izgubljeno.",
+    nijePrikazana: "Ekran Biblioteke je preuzet, ali se nije prikazao.",
+    pokusajPonovo: "Pokušaj ponovo", prikazujem: "Prikaži stavke", saSpiska: "još nije na serveru — sačuvaj je (Sačuvaj izmene).",
+    uvoz: "Uvoz iz Excela", izvoz: "Izvoz u Excel",
     sifra: "Šifra", kategorija: "Kategorija", stanje: "Stanje", verzija: "Verzija", komeIde: "Kome ide",
     objavi: "Objavi", objavljeno: "Stavka je objavljena",
     objaviTekst: "Firme kojima je stavka namenjena dobijaju je pri sledećem otvaranju programa. Projekti koji koriste staru verziju ostaju isti dok korisnik ne prihvati novu.",
@@ -135,78 +139,12 @@
       }));
     });
   }
-  /**
-   * OTPREMA EKRANA IZ FAJLA (24.12.2026, Uroš je na telefonu, bez računara): isto što radi `izvor/napravi-biblioteku.mjs`,
-   * ali sesijom već prijavljenog admina (kod iz aplikacije i pravila skladišta ostaju). Ekran je kod koji se izvršava u
-   * sesiji admina, zato panel prima SAMO fajl čiji je ceo SHA-256 upisan ovde; za svaki nov ekran upisuje se nov otisak.
-   */
-  var NOVI_EKRAN = { sha256: "03128e93affbaeaac9f4544526cf43ad6a614ee2a0e59eb29aff8214232ea0a9", napravljeno: "2026-12-24T08:40:47.033Z" };
-  function imeEkrana(sha) { return "ekran-" + sha.slice(0, 16) + ".json"; }
-  function spisakEkrana() {
-    return storage("object/list/biblioteka", { metod: "POST", telo: { prefix: "panel/", limit: 100, sortBy: { column: "created_at", order: "desc" } } })
-      .then(function (r) { return r.json(); })
-      .then(function (l) { return (l || []).filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); }); });
-  }
-  /** nudi se samo dok je na serveru stariji ekran od onog koji panel očekuje */
-  function cekaNoviEkran(sp) {
-    return !sp[0] || (sp[0].name !== imeEkrana(NOVI_EKRAN.sha256) && !(Date.parse(sp[0].created_at) > Date.parse(NOVI_EKRAN.napravljeno)));
-  }
-  function bajtoviFajla(f) {
-    return new Promise(function (ok, ne) {
-      var c = new FileReader();
-      c.onload = function () { ok(c.result); };
-      c.onerror = function () { ne(new Error("Fajl ne može da se pročita. Preuzmi ga ponovo.")); };
-      c.readAsArrayBuffer(f);
-    });
-  }
-  function otpremiEkran(f) {
-    var ime = imeEkrana(NOVI_EKRAN.sha256), j = null;
-    return bajtoviFajla(f).then(function (b) {
-      return crypto.subtle.digest("SHA-256", b).then(function (h) {
-        var sha = Array.prototype.map.call(new Uint8Array(h), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
-        if (sha !== NOVI_EKRAN.sha256) throw new Error("Ovo nije pravi fajl ili nije preuzet do kraja. Izaberi fajl „" + ime + "“.");
-        j = JSON.parse(new TextDecoder().decode(b));
-        if (j.oblik !== 1 || !j.fajlovi || !j.most) throw new Error("Ovaj fajl nije ekran Biblioteke.");
-        return R.sesija();
-      }).then(function (t) {
-        if (!t) throw new Error("Prijava je istekla. Prijavi se ponovo.");
-        return fetch(P.supabase + "/storage/v1/object/biblioteka/panel/" + ime, { method: "POST", headers: { apikey: P.javniKljuc, authorization: "Bearer " + t, "content-type": "application/json" }, body: b })
-          .catch(function () { throw new Error("Nema veze sa serverom. Pokušaj ponovo."); });
-      });
-    }).then(function (r) {
-      if (r.ok) return;
-      return r.text().then(function (t) {
-        if (r.status === 409 || /already exists|Duplicate/i.test(t)) return; // već je na serveru
-        throw new Error(r.status === 401 || r.status === 403 || /row-level security/i.test(t) ? "Server nije dozvolio otpremu. Odjavi se i prijavi ponovo, sa kodom." : "Ekran nije poslat (" + r.status + "). Pokušaj ponovo.");
-      });
-    }).then(spisakEkrana).then(function (sp) {
-      if (!sp.some(function (o) { return o.name === ime; })) throw new Error("Ekran nije stigao na server. Pokušaj ponovo.");
-      // stari se sklanja tek kad je nov potvrđen na serveru; ako brisanje ne uspe, panel ionako uzima najnoviji
-      var stari = sp.filter(function (o) { return o.name !== ime; }).map(function (o) { return "panel/" + o.name; });
-      return stari.length ? storage("object/biblioteka", { metod: "DELETE", telo: { prefixes: stari } }).catch(function () { return null; }) : null;
-    }).then(function () { return window.caches ? caches.delete(SKLADISTE) : null; }).then(function () { paket = j; mostUcitan = null; });
-  }
-  function trakaOtpreme(posle) {
-    var izbor = el("input", { type: "file", id: "fajl-ekrana", stil: "display:none", "aria-label": "Fajl ekrana Biblioteke" });
-    var poruka = el("div", { klasa: "greska", role: "alert" });
-    var b = A.dugme("Otpremi ekran iz fajla", { klasa: "pri", ikona: "up", na: function () { izbor.click(); } });
-    izbor.addEventListener("change", function () {
-      var f = izbor.files && izbor.files[0];
-      if (!f || b.disabled) return;
-      b.disabled = true; poruka.textContent = "Šaljem ekran na server…";
-      otpremiEkran(f).then(function () { A.toast("Nov ekran Biblioteke je na serveru."); posle(); },
-        function (g) { b.disabled = false; izbor.value = ""; poruka.textContent = (g && g.message) || String(g); });
-    });
-    return el("div", { klasa: "panel", id: "traka-ekrana" }, el("div", { klasa: "pad" },
-      el("b", { tekst: "Nov ekran Biblioteke je spreman" }),
-      el("p", { stil: "margin:4px 0 10px;color:var(--mut)", tekst: "Na serveru je još stari. Izaberi fajl „" + imeEkrana(NOVI_EKRAN.sha256) + "“ koji ti je poslat." }),
-      b, izbor, poruka));
-  }
   function preuzmiEkran() {
     if (paket) return Promise.resolve(paket);
-    return spisakEkrana()
+    return storage("object/list/biblioteka", { metod: "POST", telo: { prefix: "panel/", limit: 100, sortBy: { column: "created_at", order: "desc" } } })
+      .then(function (r) { return r.json(); })
       .then(function (spisak) {
-        var f = spisak[0];
+        var f = (spisak || []).filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); })[0];
         if (!f) { var g = new Error("NEMA_EKRANA"); g.nemaEkrana = true; throw g; }
         return storage("object/authenticated/biblioteka/panel/" + encodeURIComponent(f.name)).then(function (r) { return r.json(); });
       })
@@ -662,10 +600,10 @@
   }
 
   /* ——— 4. ekran preko celog prozora (Uroš 19.12.: „Biblioteka kad kliknem treba da se otvori samo ona", ne prozor u prozoru) ——— */
-  var drzanje = 0, pracenje = 0, prekiniDorade = null, prethodni = "pregled";
+  var drzanje = 0, pracenje = 0, prekiniDorade = null;
   window.addEventListener("admin:odeljak", function (e) {
     var ime = e.detail && e.detail.ime;
-    if (ime !== "biblioteka" && ime !== "biblioteka-firme") { prethodni = ime || "pregled"; document.body.classList.remove("bib-ceo"); tel.pun = false; }
+    if (ime !== "biblioteka" && ime !== "biblioteka-firme") document.body.classList.remove("bib-ceo");
   });
   function drziMost(okvir, most) {
     clearInterval(drzanje);
@@ -828,11 +766,12 @@
     ], st.stavke);
     A.toast("Excel je pripremljen");
   }
-  /** „‹ Nazad": iz pregleda firme u njenu karticu, inače u odeljak iz kog se došlo */
-  function nazad() { if (kupac) A.idi("firma", kupac.id); else A.idi(prethodni); }
+  /** „‹ Nazad": iz pregleda firme u njenu karticu, inače na početnu panela (Uroš 24.12.2026) */
+  function nazad() { if (kupac) A.idi("firma", kupac.id); else A.idi("pregled"); }
   function crtajTraku() {
     if (!traka || !traka.isConnected || !st) return;
     while (traka.firstChild) traka.removeChild(traka.firstChild);
+    if (A.telefon()) { traka.appendChild(dugmeEkrana(TEKST.radnje, !!st.izabrana, radnjeTelefon)); return; }
     if (kupac) return crtajTrakuKupca();
     traka.appendChild(segEkrana(["Svi", "Samo objavljene", "Samo nacrti"], filter, function (f) {
       filter = f; otvori(st.host, st.izabrana ? { sifra: st.izabrana } : null);
@@ -969,7 +908,7 @@
     A.prozor({ naslov: TEKST.uklonjeno, telo: el("div", null, el("p", { klasa: "note", stil: "margin-bottom:10px", tekst: TEKST.uklonjenoNapomena + " " + TEKST.kadStize }), lista),
       dugmad: [{ tekst: "Zatvori" }] });
   }
-  /** telefon: spisak stavki firme (isti kao na računaru, „Pun ekran" otvara isti ekran Biblioteke) */
+  /** rezervni spisak stavki firme — samo kad ekran Biblioteke ne može da se učita (`rezerva`) */
   function otvoriTelefonKupca(host) {
     var BP = st && st.BP ? st.BP : null;
     traka = null;
@@ -987,8 +926,7 @@
     var koren = el("div", { klasa: "bib-tel" });
     koren.appendChild(el("button", { type: "button", klasa: "crumb", naclick: function () { A.idi("firma", k.id); } }, A.ic("back", 15), k.naziv || TEKST.firma));
     koren.appendChild(A.zaglavlje(TEKST.bibFirme, brojStavki(st.stavke.length) + " · " + TEKST.licnih + " " + A.broj(k.licnih || 0) + " " + TEKST.licnihSkriveno,
-      A.dugme(TEKST.uklonjeno + " (" + (k.uklonjeno || []).length + ")", { na: uklonjenoFirmi, disabled: (k.uklonjeno || []).length ? null : true }),
-      A.dugme(TEKST.punEkran, { ikona: "biblioteka", na: function () { otvoriPun(null); } })));
+      A.dugme(TEKST.uklonjeno + " (" + (k.uklonjeno || []).length + ")", { na: uklonjenoFirmi, disabled: (k.uklonjeno || []).length ? null : true })));
     var trazi = el("input", { klasa: "in", type: "search", placeholder: TEKST.traziStavku, "aria-label": TEKST.traziStavku, autocomplete: "off" });
     koren.appendChild(el("div", { klasa: "tr" }, trazi));
     var lista = el("div", { klasa: "panel" });
@@ -1277,10 +1215,11 @@
     return p;
   }
 
-  /* ——— 6b. TELEFON (20.12.2026) ———
-   * Pun ekran Biblioteke iz programa je širi od telefona (i traži uslužnog radnika). Na uskom ekranu je zato spisak stavki
-   * sa servera: pretraga, Sve / Objavljene / Nacrti, kartica stavke sa „Dodela", „Dodeli nalogu" i „Objavi", i „Uvoz iz
-   * Excela" (isti tok kao na računaru; kod uvoza se preuzima tek na dodir). Podaci stavke se menjaju na računaru.
+  /* ——— 6b. REZERVNI SPISAK i radnje na telefonu ———
+   * Do 24.12.2026. spisak je na telefonu bio usputna stanica pre ekrana Biblioteke. Sad klik svuda otvara ekran, a spisak
+   * se vidi samo kad ekran ne može da se učita (`rezerva`): pretraga, Sve / Objavljene / Nacrti, kartica stavke sa
+   * „Dodela", „Dodeli nalogu" i „Objavi", i „Uvoz iz Excela" (kod uvoza se preuzima tek na dodir).
+   * Na telefonu kontrole admina ne staju u zaglavlje ekrana, pa su iza jednog dugmeta „Radnje" (`radnjeTelefon`).
    */
   var tel = { trazi: "", filter: "Svi", koliko: 60, delovi: false };
   function bezKvacica(x) { return String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "dj"); }
@@ -1302,11 +1241,7 @@
     isprazni(host);
     var koren = el("div", { klasa: "bib-tel" });
     koren.appendChild(A.zaglavlje("Biblioteka", brojStavki(st.stavke.length) + " " + TEKST.naServeru,
-      A.dugme("Uvoz iz Excela", { ikona: "up", na: uvozTelefon }),
-      A.dugme(TEKST.punEkran, { ikona: "biblioteka", na: function () { otvoriPun(null); } })));
-    var mestoTrake = el("div");
-    koren.appendChild(mestoTrake);
-    spisakEkrana().then(function (sp) { if (mestoTrake.isConnected && cekaNoviEkran(sp)) mestoTrake.appendChild(trakaOtpreme(function () { otvoriPun(null); })); }, function () { return null; });
+      A.dugme(TEKST.uvoz, { ikona: "up", na: uvozTelefon })));
     var trazi = el("input", { klasa: "in", type: "search", placeholder: TEKST.traziStavku, "aria-label": TEKST.traziStavku, autocomplete: "off" });
     trazi.value = tel.trazi;
     koren.appendChild(el("div", { klasa: "tr" }, trazi));
@@ -1342,7 +1277,8 @@
       el("div", { klasa: "nm" }, el("b", { tekst: s.naziv || s.sifra }), opis,
         el("small", null, znackaStanja(s), komeBd(s), s.povucena ? A.bd("Povučena", "bad") : null)));
   }
-  function stavkaTelefon(s) {
+  /** šifra, stanje, kome ide i radnje admina za jednu stavku */
+  function telStavke(s) {
     var objavljenaTekuca = s.objavljena != null && s.objavljena === s.verzija;
     var radnje = el("div", { klasa: "radnje" },
       A.dugme("Dodela", { klasa: "pri", na: function () { dodela(s); } }),
@@ -1351,21 +1287,42 @@
         A.potvrdi({ naslov: TEKST.objavi + " v" + s.verzija, dugme: TEKST.objavi, uspeh: TEKST.objavljeno, tekst: TEKST.objaviTekst,
           na: function () { return objavi(s.id, s.stanje); }, posle: function () { osveziStavke(); } });
       } }) : null);
-    var telo = el("div", { klasa: "bib-stavka" },
+    return el("div", { klasa: "bib-stavka" },
       A.kv([[TEKST.sifra, s.sifra], [TEKST.kategorija, s.kategorija], [TEKST.stanje, znackaStanja(s)],
         [TEKST.verzija, "v" + s.verzija + (s.objavljena != null && !objavljenaTekuca ? " (" + TEKST.firmeImaju + " v" + s.objavljena + ")" : "")],
         [TEKST.komeIde, komeBd(s)]]),
-      radnje,
-      el("p", { klasa: "note", stil: "margin-top:12px", tekst: TEKST.izmenaNaPunom }),
-      el("div", { klasa: "radnje" }, A.dugme(TEKST.otvoriNaPunom, { na: function () { A.zatvoriProzor(); otvoriPun({ sifra: s.sifra }); } })));
+      radnje);
+  }
+  function stavkaTelefon(s) {
+    var telo = telStavke(s);
+    telo.appendChild(el("p", { klasa: "note", stil: "margin-top:12px", tekst: TEKST.izmenaNaEkranu }));
     A.prozor({ naslov: s.naziv || s.sifra, telo: telo, dugmad: [{ tekst: "Zatvori" }] });
   }
-  /** isti pun ekran Biblioteke kao na računaru (ništa se na telefonu ne izbacuje); „‹ Nazad" u njegovom zaglavlju vraća u panel */
-  function otvoriPun(zahtev) {
-    var host = st && st.host;
-    if (!host || !host.isConnected) return;
-    tel.pun = true;
-    otvoriSaStanjima(host, zahtev);
+  /** telefon, dugme „Radnje" u zaglavlju ekrana: sve što na računaru stoji u traci, kao list odozdo */
+  function radnjeTelefon() {
+    if (!st) return;
+    var s = st.izabrana ? st.poSifri[st.izabrana] : null, telo = el("div", { klasa: "bib-radnje" });
+    if (kupac) {
+      var k = kupac, koliko = (k.uklonjeno || []).length;
+      telo.appendChild(el("p", { klasa: "note", tekst: brojStavki(st.stavke.length) + " · " + TEKST.licnih + " " + A.broj(k.licnih || 0) + " " + TEKST.licnihSkriveno }));
+      var iz = s && izvorKupca(s);
+      telo.appendChild(el("div", { klasa: "bib-stavka" },
+        s ? A.kv([[TEKST.sifra, s.sifra], [TEKST.verzija, "v" + s.objavljena], [TEKST.komeIde, A.bd(iz[0], iz[1])]]) : el("p", { stil: "color:var(--mut);margin-top:12px", tekst: TEKST.izaberiKupac }),
+        el("div", { klasa: "radnje" },
+          s ? A.dugme(TEKST.ukloniFirmi, { klasa: "dg", na: function () { ukloniFirmi(s); } }) : null,
+          A.dugme(TEKST.uklonjeno + " (" + koliko + ")", { na: uklonjenoFirmi, disabled: koliko ? null : true }))));
+      A.prozor({ naslov: s ? s.naziv || s.sifra : TEKST.bibFirme + (k.naziv ? ": " + k.naziv : ""), telo: telo, dugmad: [{ tekst: "Zatvori" }] });
+      return;
+    }
+    if (s) telo.appendChild(telStavke(s));
+    else if (st.izabrana) telo.appendChild(el("p", { klasa: "note", tekst: st.izabrana + " " + TEKST.saSpiska }));
+    telo.appendChild(el("h4", { tekst: TEKST.prikazujem, stil: "margin:" + (s || st.izabrana ? "18px" : "0") + " 0 8px" }));
+    telo.appendChild(A.segment([["Svi", TEKST.sve], ["Samo objavljene", TEKST.objavljene], ["Samo nacrti", TEKST.nacrti]], filter, function (f) {
+      A.zatvoriProzor(); filter = f; otvori(st.host, st.izabrana ? { sifra: st.izabrana } : null);
+    }));
+    telo.appendChild(el("div", { klasa: "bib-stavka" }, el("div", { klasa: "radnje" },
+      A.dugme(TEKST.uvoz, { ikona: "up", na: uvozExcel }), A.dugme(TEKST.izvoz, { na: izvozExcel }))));
+    A.prozor({ naslov: s ? s.naziv || s.sifra : TEKST.biblioteka, telo: telo, dugmad: [{ tekst: "Zatvori" }] });
   }
   function uvozTelefon() {
     if (!st) return;
@@ -1376,46 +1333,73 @@
   }
 
   /* ——— 7. odeljak ——— */
+  /**
+   * JEDAN KLIK → PRAVA BIBLIOTEKA (Uroš 24.12.2026: „kad kliknem na Biblioteku prvo se otvori neki prozor neke stare
+   * biblioteke pa tek onda pređe na ovaj naš"). Ekran bez dorada programa pola sekunde izgleda kao stari dizajn
+   * (Podešavanja, Magacin, Tehnolog). Program ga dotle pokriva svojim skeletom; ovde ga pokriva `zavesa`, od klika dok
+   * ekran nema sadržaj, dorade i kontrole admina. Isto na računaru i telefonu.
+   */
+  var otvaranje = 0, cekanje = 0, NAJDUZE_MS = 60000;
+  function zavesa() {
+    return el("div", { klasa: "bib-zavesa", role: "status" },
+      el("button", { type: "button", klasa: "crumb", naclick: nazad }, A.ic("back", 15), TEKST.nazad),
+      el("div", { klasa: "sredina" }, el("b", { tekst: TEKST.ucitavam }), el("div", { klasa: "sk" })));
+  }
+  function ceoEkran(da) {
+    var ime = A.tekuci().ime;
+    document.body.classList.toggle("bib-ceo", !!da && (ime === "biblioteka" || ime === "biblioteka-firme"));
+  }
+  /** ekran ima sadržaj, dorade programa i kontrole admina; bez zaglavlja koje poznajemo dovoljan je sadržaj posle 3 s */
+  function ekranSpreman(stanje) {
+    try {
+      var d = stanje.okvir.contentDocument, telo = d && d.body;
+      if (!telo || !stanje.ucitan) return false;
+      if (String(telo.innerText != null ? telo.innerText : telo.textContent).length <= 200) return false;
+      stanje.odKad = stanje.odKad || Date.now();
+      zaglavlje(stanje.okvir);
+      return (!!traka && traka.isConnected && traka.ownerDocument === d) || Date.now() - stanje.odKad > 3000;
+    } catch (e) { return false; }
+  }
   function otvori(host, zahtev) {
     if (!host || !host.isConnected) return;
-    if (A.telefon() && !tel.pun) return kupac ? otvoriTelefonKupca(host) : otvoriTelefon(host, zahtev);
-    var stari = st;
+    var stari = st, moje = ++otvaranje, z = zavesa();
     traka = null;
-    A.ucitaj(host, pripremi, function (d) {
+    clearInterval(cekanje);
+    isprazni(host).appendChild(z);
+    ceoEkran(true);
+    function nije(g) { if (moje === otvaranje && host.isConnected) { clearInterval(cekanje); rezerva(host, zahtev, g); } }
+    Promise.resolve().then(pripremi).then(function (d) {
+      if (moje !== otvaranje || !host.isConnected) return;
       st = { host: host, BP: d.BP, bp: d.bp, stavke: d.stavke, poSifri: d.poSifri, izabrana: null, zahtev: zahtev || (stari && stari.izabrana ? { sifra: stari.izabrana } : null) };
       st.most = napraviMost(st);
-      var okvir = el("iframe", { klasa: "bib", title: "Biblioteka" });
+      var okvir = el("iframe", { klasa: "bib", title: TEKST.biblioteka }), ovo = st, kraj = Date.now() + NAJDUZE_MS;
       st.okvir = okvir;
-      host.appendChild(okvir);
-      // samo Biblioteka, preko celog prozora; „‹ Nazad" u njenom zaglavlju vraća u panel
-      var ime = A.tekuci().ime;
-      if (ime === "biblioteka" || ime === "biblioteka-firme") document.body.classList.add("bib-ceo");
+      host.insertBefore(okvir, z);
       pratiOkvir(st);
+      okvir.addEventListener("load", function () { ovo.ucitan = true; });
       okvir.src = "ekran/biblioteka/Katalog.dc.html?v=" + Date.now();
       drziMost(okvir, st.most);
-    });
+      cekanje = setInterval(function () {
+        if (!host.isConnected) { clearInterval(cekanje); return; }
+        if (ekranSpreman(ovo)) { clearInterval(cekanje); if (z.parentNode) z.parentNode.removeChild(z); }
+        else if (Date.now() > kraj) nije(new Error(TEKST.nijePrikazana));
+      }, 60);
+    }).catch(nije);
   }
   function brojStavki(n) {
     var d = n % 10, s = n % 100;
     return A.broj(n) + (d === 1 && s !== 11 ? " stavka" : d >= 2 && d <= 4 && (s < 12 || s > 14) ? " stavke" : " stavki");
   }
-  function nemaEkranaIliGreska(host, g) {
-    if (!g || !g.nemaEkrana) return false;
-    isprazni(host).appendChild(el("div", { klasa: "panel" }, el("div", { klasa: "state" }, el("i", null, A.ic("empty", 26)),
-      el("b", { tekst: "Ekran Biblioteke još nije na serveru" }),
-      el("span", { tekst: "Ekran je isti kao u programu i ne stoji na javnom sajtu. Otprema ga glavna sesija alatom napravi-biblioteku.mjs; posle toga se ovde otvara." }),
-      A.dugme("Pokušaj ponovo", { klasa: "gh", na: function () { A.osvezi(); } }))));
-    return true;
+  function porukaStanja(naslov, opis, lose) {
+    var stanje = el("div", { klasa: "state" + (lose ? " er" : "") }, el("i", null, A.ic("empty", 26)), el("b", { tekst: naslov }), el("span", { tekst: opis }));
+    for (var i = 3; i < arguments.length; i++) stanje.appendChild(arguments[i]);
+    return el("div", { klasa: "panel bib-poruka" }, stanje);
   }
-
-  function bezRadnikaEkran(host) {
+  function porukaBezRadnika() {
     var adresa = el("input", { klasa: "in", readonly: "readonly", stil: "width:100%;max-width:520px;margin:10px 0 4px;text-align:center" });
     adresa.value = location.href;
     adresa.addEventListener("focus", function () { adresa.select(); });
-    isprazni(host).appendChild(el("div", { klasa: "panel" }, el("div", { klasa: "state er" }, el("i", null, A.ic("empty", 26)),
-      el("b", { tekst: TEKST.bezRadnikaNaslov }),
-      el("span", { tekst: TEKST.bezRadnika }),
-      adresa,
+    return porukaStanja(TEKST.bezRadnikaNaslov, TEKST.bezRadnika, true, adresa,
       A.dugme(TEKST.kopirajAdresu, { klasa: "pri", na: function () {
         var gotovo = function () { A.toast(TEKST.adresaKopirana); };
         var rucno = function () { adresa.focus(); adresa.select(); A.toast(TEKST.adresaNijeKopirana); };
@@ -1424,34 +1408,38 @@
           adresa.focus(); adresa.select();
           return document.execCommand && document.execCommand("copy") ? gotovo() : rucno();
         } catch (e) { rucno(); }
-      } }))));
+      } }));
   }
-
-  /** otvori, uz posebna stanja: „nema ekrana" i „pregledač bez uslužnog radnika" (A.ucitaj inače crta opštu grešku) */
-  function otvoriSaStanjima(host, zahtev) {
-    var izvorno = pripremi;
-    pripremi = function () {
-      return izvorno().catch(function (g) {
-        if (g && g.nemaEkrana) setTimeout(function () { nemaEkranaIliGreska(host, g); }, 0);
-        else if (g && g.bezRadnika) setTimeout(function () { bezRadnikaEkran(host); }, 0);
-        throw g;
-      });
-    };
-    try { otvori(host, zahtev); } finally { pripremi = izvorno; }
+  /** ekran nije mogao da se učita: jasna poruka, pa rezervni spisak ispod nje (bez veze sa serverom samo poruka) */
+  function rezerva(host, zahtev, g) {
+    if (window.console && !(g && (g.bezVeze || g.bezRadnika || g.nemaEkrana))) console.error(g);
+    var ponovo = function () { otvori(host, zahtev); };
+    st = st && st.BP ? { BP: st.BP } : null; // kod uvoza ostaje preuzet
+    ceoEkran(false);
+    isprazni(host);
+    if (g && g.bezVeze) { host.appendChild(A.greskaEkrana(g, ponovo)); return; }
+    host.appendChild(g && g.bezRadnika ? porukaBezRadnika()
+      : g && g.nemaEkrana ? porukaStanja("Ekran Biblioteke još nije na serveru",
+        "Ekran je isti kao u programu i ne stoji na javnom sajtu. Otprema ga glavna sesija alatom napravi-biblioteku.mjs; posle toga se ovde otvara.", false,
+        A.dugme(TEKST.pokusajPonovo, { klasa: "gh", na: ponovo }))
+      : porukaStanja(TEKST.nijeUcitana, ((g && g.message) || "") + " " + TEKST.nijeUcitanaOpis, true, A.dugme(TEKST.pokusajPonovo, { klasa: "pri", na: ponovo })));
+    var spisak = el("div");
+    host.appendChild(spisak);
+    if (kupac) otvoriTelefonKupca(spisak); else otvoriTelefon(spisak, zahtev);
   }
 
   A.registruj("biblioteka", function (main, param) {
     var host = el("div");
     main.appendChild(host);
     if (kupac) { kupac = null; st = null; }
-    otvoriSaStanjima(host, param ? { sifra: param } : null);
+    otvori(host, param ? { sifra: param } : null);
   });
   /** panel › firma › Biblioteka firme: isti ekran kao kod kupca (`#biblioteka-firme/<id firme>`) */
   A.registruj("biblioteka-firme", function (main, id) {
     if (!id) { A.idi("firme"); return; }
     var host = el("div");
     main.appendChild(host);
-    if (!kupac || kupac.id !== id) { kupac = { id: id, naziv: null, nivo: null, licnih: 0, uklonjeno: [] }; st = null; tel.pun = false; }
-    otvoriSaStanjima(host, null);
+    if (!kupac || kupac.id !== id) { kupac = { id: id, naziv: null, nivo: null, licnih: 0, uklonjeno: [] }; st = null; }
+    otvori(host, null);
   });
 })();
