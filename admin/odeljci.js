@@ -635,18 +635,52 @@
       dugme: "Blokiraj", uspeh: "Firma je blokirana", na: function (r) { return A.radnja("admin_blokiraj", { p_firma: id }, r); }, posle: posle });
   }
 
+  /**
+   * DELOVI OKOVA (novi model okova, 23.12.2026): u panelu se dodeljuje GOTOVA STAVKA (KOM-… ili okov koji stoji sam), a
+   * delovi, kompleti, šeme, alati, slike i modeli idu uz nju sami (`admin_bib_dodeli`). Isto pravilo kao `jeDeoOkova` u
+   * `core/katalog/stavkeOkova.ts` (test ih poredi). `sve` = redovi `admin_bib_sve` (sa `podaci`) → `{ šifra: true }`.
+   */
+  var UVEK_DEO = { sarke: 1, plocice: 1, cepovi: 1, kompleti: 1 }, ZA_JEDNU_PLOCU = /kućište.*ploča\s*\d/i;
+  A.deloviOkova = function (sve) {
+    var clan = {}, deo = {};
+    (sve || []).forEach(function (s) {
+      var p = s.podaci || {};
+      if (s.kategorija === "kombinacijaOkovaLib") (p.clanovi || []).forEach(function (c) { clan[c.sifra] = true; });
+      if (s.kategorija === "stavkaOkova") (p.delovi || []).forEach(function (c) { [c.deo].concat(c.zamene || []).forEach(function (x) { clan[x] = true; }); });
+      if (s.kategorija === "komplet") (p.komponente || []).forEach(function (c) { [c.artikl].concat(c.zamenjivi || []).forEach(function (x) { clan[x] = true; }); });
+    });
+    (sve || []).forEach(function (s) {
+      var p = s.podaci || {};
+      if (s.kategorija === "komplet" || (s.kategorija === "okov" && (UVEK_DEO[p.podgrupa] || clan[s.sifra] || ZA_JEDNU_PLOCU.test(s.naziv || "")))) deo[s.sifra] = true;
+    });
+    return deo;
+  };
+
   /* ——————————————————————————— izbor objavljene stavke (firma i zahtevi) ——————————————————————————— */
   function izborStavke(o) {
     var q = unos({ placeholder: "Nađi stavku po nazivu ili šifri…", stil: "width:100%;margin-bottom:8px", "aria-label": "Pretraga stavki" });
     var lista = el("div", { klasa: "lista-izbora" });
-    var izabrana = null;
+    var izabrana = null, ucitano = null;
+    /** spisak se čita jednom (sa podacima, da se delovi okova razlikuju od stavki), a pretraga radi nad njim */
+    function stavke() {
+      if (!ucitano) {
+        ucitano = Promise.all([A.rpc("admin_bib_sve"), kategorije()]).then(function (x) {
+          var sve = x[0] || [], deo = A.deloviOkova(sve);
+          return [sve.filter(function (s) { return s.stanje === "objavljeno" && !s.povucena && !deo[s.sifra]; }), x[1]];
+        });
+        ucitano.catch(function () { ucitano = null; });
+      }
+      return ucitano;
+    }
     function trazi() {
       var t = q.value.trim(); izabrana = null;
       isprazni(lista).appendChild(el("div", { klasa: "sk", stil: "width:70%;margin:12px" }));
-      Promise.all([A.rpc("admin_bib_stavke", { p_kategorija: null, p_stanje: "objavljeno", p_trazi: t || null }), kategorije()]).then(function (x) {
+      stavke().then(function (x) {
         if (q.value.trim() !== t) return;
         isprazni(lista);
-        var r = (x[0] || []).filter(function (s) { return !s.povucena; }).slice(0, 150), km = x[1];
+        var trazeno = t.toLowerCase(), nadjene = x[0].filter(function (s) { return !t || ((s.naziv || "") + "\n" + s.sifra).toLowerCase().indexOf(trazeno) >= 0; });
+        var r = nadjene.slice(0, 150), km = x[1];
+        if (nadjene.length > r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:6px 10px", tekst: "Prikazano prvih " + r.length + " od " + nadjene.length + ". Za ostale upiši naziv ili šifru." }));
         if (!r.length) lista.appendChild(el("p", { klasa: "mu", stil: "padding:10px", tekst: "Nema objavljenih stavki za ovu pretragu." }));
         r.forEach(function (s) {
           var ima = o.imaju && o.imaju[s.id];
@@ -658,7 +692,7 @@
       }, function (g) { isprazni(lista).appendChild(el("p", { klasa: "greska", stil: "padding:10px", tekst: g.message })); });
     }
     q.addEventListener("input", kasni(trazi, 300));
-    A.prozor({ naslov: o.naslov, telo: el("div", null, q, lista, o.napomena ? napomena(o.napomena) : null),
+    A.prozor({ naslov: o.naslov, telo: el("div", null, q, lista, napomena("Delovi okova se ne biraju: sve što stavci treba dodeljuje se uz nju."), o.napomena ? napomena(o.napomena) : null),
       dugmad: [{ tekst: "Odustani" }, { tekst: "Dodeli", klasa: "pri", na: function () {
         if (!izabrana) throw new Error("Izaberi stavku.");
         return Promise.resolve(o.na(izabrana)).then(function () { A.toast(o.uspeh); if (o.posle) o.posle(); });

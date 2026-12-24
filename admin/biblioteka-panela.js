@@ -37,6 +37,7 @@
     // telefon (20.12.2026)
     naServeru: "na serveru",
     traziStavku: "Traži po nazivu ili šifri…",
+    prikaziDelove: "Prikaži delove okova (napredno)",
     sve: "Sve", objavljene: "Objavljene", nacrti: "Nacrti",
     nemaPogodaka: "Nijedna stavka ne odgovara pretrazi.",
     prikaziJos: "Prikaži još",
@@ -58,7 +59,14 @@
     ukloniKupljeno: "je kupljena. Firmi se sklanja kao izuzetak; kupovina ostaje zapisana i stavka se vraća dugmetom „Vrati\u201c.",
     ukloniOsnovni: "je u osnovnom paketu. Sklanja se SAMO ovoj firmi (izuzetak); sve ostale firme je i dalje dobijaju.",
     ukloniPlan: "ide po planu firme. Sklanja se SAMO ovoj firmi (izuzetak); ostale firme na tom planu je i dalje dobijaju.",
-    projektiOstaju: "Firma je više ne vidi pri sledećoj proveri programa; projekti u kojima je već korišćena ostaju isti.",
+    projektiOstaju: "Projekti u kojima je već korišćena ostaju isti.",
+    // ritam programa: `desktop/ritamBiblioteke.js` (22.12.2026)
+    kadNestaje: "Korisniku nestaje najkasnije za 2 minuta dok radi u programu, a odmah kad otvori Biblioteku ili se vrati u program. Ako je program ugašen ili bez interneta, nestaje pri sledećem pokretanju sa internetom. Starije verzije programa proveravaju na 10 minuta.",
+    kadStize: "Vraćena stavka stiže korisniku isto tako: najkasnije za 2 minuta dok radi u programu, a starijim verzijama programa za 10 minuta.",
+    nestajeKratko: "Korisniku nestaje za najviše 2 minuta (starija verzija programa: 10).",
+    stizeKratko: "Korisniku stiže za najviše 2 minuta (starija verzija programa: 10).",
+    ulaziU: "Ulazi u komplet", ulaziUVise: "Ulazi u komplete", bezDela: "Bez ovog dela program ih korisniku više ne nudi.",
+    ukloniIKomplet: "Ukloni i njih", ukloniDeo: "Stavka je uklonjena, ali komplet nije:",
     uklonjenoIzuzetak: "Uklonjeno samo ovoj firmi — ostale je i dalje dobijaju",
     uklonjenoDodela: "Dodela je skinuta — firma više ne dobija stavku",
     uklonjeno: "Uklonjeno ovoj firmi", uklonjenoKada: "uklonjeno",
@@ -252,20 +260,41 @@
     if (!delovi.length) throw new Error("GLB je prazan");
     return delovi;
   }
-  var MODELI = {}; // pročitani modeli ove strane (ref → obećanje); greška se ne pamti
-  function uzmiModel(ref) {
-    if (!MODELI[ref]) {
-      MODELI[ref] = storage("object/authenticated/biblioteka-modeli/" + ref).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
+  var BAJTOVI = {}; // preuzeti modeli ove strane (ref → obećanje); greška se ne pamti
+  function bajtoviModela(ref) {
+    if (!/^modeli\/[0-9a-f]{64}\.glb$/.test(ref)) return Promise.reject(new Error("Putanja modela nije ispravna"));
+    if (!BAJTOVI[ref]) {
+      BAJTOVI[ref] = storage("object/authenticated/biblioteka-modeli/" + ref).then(function (r) { return r.arrayBuffer(); }).then(function (b) {
         return crypto.subtle.digest("SHA-256", b).then(function (h) {
           var o = Array.prototype.map.call(new Uint8Array(h), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
           if ("modeli/" + o + ".glb" !== ref) throw new Error("Model nije onaj koji piše u stavci");
-          return citajGlb(b);
+          return b;
         });
       });
+      BAJTOVI[ref].catch(function () { delete BAJTOVI[ref]; });
+    }
+    return BAJTOVI[ref];
+  }
+  var MODELI = {}; // pročitani modeli ove strane, isto pravilo
+  function uzmiModel(ref) {
+    if (!MODELI[ref]) {
+      MODELI[ref] = bajtoviModela(ref).then(citajGlb);
       MODELI[ref].catch(function () { delete MODELI[ref]; });
     }
     return MODELI[ref];
   }
+  /**
+   * MOST ZA OKOV U RUPI (23.12.2026): kartica bušenja je kod programa i model traži kao od Electrona
+   * (`app/studio/modeliVeznogOkova.ts`, `izMosta`). Ovde sme SAMO `bibliotekaModel`: sa `stanje`/`primeni` ili `katalog…`
+   * taj kod bi mislio da radi u programu sa bazom.
+   */
+  window.razradaBaza = Object.assign(window.razradaBaza || {}, {
+    bibliotekaModel: function (ref) {
+      return bajtoviModela(ref).then(
+        function (b) { return { ok: true, ref: ref, bajtovi: new Uint8Array(b) }; },
+        function (g) { return { ok: false, razlog: String((g && g.message) || g) }; });
+    },
+  });
   /** okretanje, približavanje i kadar: čista računica (bez pregledača) */
   var POCETNI_UGAO = { a: Math.atan2(0.9, 1), v: Math.acos(0.75 / Math.sqrt(0.9 * 0.9 + 0.75 * 0.75 + 1)) };
   function pogledModela(delovi) {
@@ -816,12 +845,44 @@
     if (s.izvor === "kupljeno") return ime + " " + TEKST.ukloniKupljeno;
     return ime + " " + (s.izvor === "plan" ? TEKST.ukloniPlan : TEKST.ukloniOsnovni);
   }
+  /** delovi kompleta / kombinacije okova (šifre) — isto pravilo kao `delovi` u `desktop/baza/katalog.js` */
+  function deloviStavke(p) {
+    p = p || {};
+    if (p.kategorija === "komplet") return (p.komponente || []).map(function (c) { return c.artikl; });
+    if (p.kategorija === "kombinacijaOkovaLib") return (p.clanovi || []).map(function (c) { return c.sifra; });
+    if (p.kategorija === "kombinacijaOkova") return [p.komplet].concat(Object.keys(p.izabrano || {}).map(function (x) { return p.izabrano[x]; }));
+    return [];
+  }
+  /** stavke ove firme u koje `sifra` ulazi, i posredno (deo → komplet → kombinacija) */
+  function uKompletima(sifra) {
+    var red = [sifra], izlaz = [], ima = {};
+    ima[sifra] = true;
+    while (red.length) {
+      var x = red.shift();
+      ((st && st.stavke) || []).forEach(function (s) {
+        if (ima[s.sifra] || deloviStavke(s.podaci).indexOf(x) < 0) return;
+        ima[s.sifra] = true; izlaz.push(s); red.push(s.sifra);
+      });
+    }
+    return izlaz;
+  }
   function ukloniFirmi(s) {
-    var k = kupac;
-    A.opasno({ naslov: TEKST.ukloniFirmi, dugme: TEKST.ukloni, tekst: tekstUklanjanja(s) + " " + TEKST.projektiOstaju,
+    var k = kupac, kompleti = uKompletima(s.sifra), iNjih = null, dodatak = null;
+    if (kompleti.length) {
+      iNjih = el("input", { type: "checkbox", id: "ukloni-i-komplet" });
+      iNjih.checked = true;
+      dodatak = el("div", { klasa: "note", stil: "margin-bottom:12px;background:var(--warnbg);color:var(--warn)" },
+        el("p", { tekst: (kompleti.length === 1 ? TEKST.ulaziU : TEKST.ulaziUVise) + " " + kompleti.map(function (x) { return "„" + (x.naziv || x.sifra) + "\u201c"; }).join(", ") + ". " + TEKST.bezDela }),
+        el("label", { klasa: "chk", stil: "margin-top:6px" }, iNjih, document.createTextNode(" " + TEKST.ukloniIKomplet)));
+    }
+    A.opasno({ naslov: TEKST.ukloniFirmi, dugme: TEKST.ukloni, tekst: tekstUklanjanja(s) + " " + TEKST.projektiOstaju + " " + TEKST.kadNestaje, dodatak: dodatak,
       na: function (razlog) {
         return A.radnja("admin_bib_ukloni_firmi", { p_id: s.id, p_firma: k.id }, razlog).then(function (r) {
-          A.toast(r && r.nacin === "izuzetak" ? TEKST.uklonjenoIzuzetak : TEKST.uklonjenoDodela);
+          var red = Promise.resolve();
+          if (iNjih && iNjih.checked) kompleti.forEach(function (x) { red = red.then(function () { return A.radnja("admin_bib_ukloni_firmi", { p_id: x.id, p_firma: k.id }, razlog); }); });
+          return red.then(function () {
+            A.toast((r && r.nacin === "izuzetak" ? TEKST.uklonjenoIzuzetak : TEKST.uklonjenoDodela) + ". " + TEKST.nestajeKratko);
+          }, function (g) { A.toast(TEKST.ukloniDeo + " " + (g.message || String(g))); });
         });
       },
       posle: ponovoKupac });
@@ -835,11 +896,11 @@
         el("div", { klasa: "nm" }, el("b", { tekst: s.naziv || s.sifra }), el("small", { tekst: s.sifra + " · " + TEKST.uklonjenoKada + " " + A.datum(s.kada) })),
         A.dugme(TEKST.vrati, { klasa: "sm", na: function () {
           return A.radnja("admin_bib_vrati_firmi", { p_id: s.id, p_firma: k.id }).then(function () {
-            A.toast(TEKST.vraceno); A.zatvoriProzor(); ponovoKupac();
+            A.toast(TEKST.vraceno + ". " + TEKST.stizeKratko); A.zatvoriProzor(); ponovoKupac();
           }, function (g) { A.toast(g.message || String(g)); });
         } })));
     });
-    A.prozor({ naslov: TEKST.uklonjeno, telo: el("div", null, el("p", { klasa: "note", stil: "margin-bottom:10px", tekst: TEKST.uklonjenoNapomena }), lista),
+    A.prozor({ naslov: TEKST.uklonjeno, telo: el("div", null, el("p", { klasa: "note", stil: "margin-bottom:10px", tekst: TEKST.uklonjenoNapomena + " " + TEKST.kadStize }), lista),
       dugmad: [{ tekst: "Zatvori" }] });
   }
   /** telefon: spisak stavki firme (isti kao na računaru, „Pun ekran" otvara isti ekran Biblioteke) */
@@ -1155,7 +1216,7 @@
    * sa servera: pretraga, Sve / Objavljene / Nacrti, kartica stavke sa „Dodela", „Dodeli nalogu" i „Objavi", i „Uvoz iz
    * Excela" (isti tok kao na računaru; kod uvoza se preuzima tek na dodir). Podaci stavke se menjaju na računaru.
    */
-  var tel = { trazi: "", filter: "Svi", koliko: 60 };
+  var tel = { trazi: "", filter: "Svi", koliko: 60, delovi: false };
   function bezKvacica(x) { return String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "dj"); }
   function otvoriTelefon(host, zahtev) {
     var BP = st && st.BP ? st.BP : null;
@@ -1182,12 +1243,17 @@
     koren.appendChild(el("div", { klasa: "tr" }, trazi));
     koren.appendChild(A.segment([["Svi", TEKST.sve], ["Samo objavljene", TEKST.objavljene], ["Samo nacrti", TEKST.nacrti]], tel.filter,
       function (f) { tel.filter = f; tel.koliko = 60; crtajTelefon(); }));
+    /** 23.12.2026 (novi model okova): u spisku su gotove stavke; delovi okova samo kad se traže, jer idu uz stavku sami */
+    var deo = A.deloviOkova(st.stavke), kv = el("input", { type: "checkbox" });
+    kv.checked = tel.delovi;
+    kv.addEventListener("change", function () { tel.delovi = kv.checked; tel.koliko = 60; puni(); });
+    koren.appendChild(el("label", { klasa: "chk" }, kv, el("span", { tekst: TEKST.prikaziDelove })));
     var lista = el("div", { klasa: "panel" });
     koren.appendChild(lista);
     function puni() {
       isprazni(lista);
       var q = bezKvacica(tel.trazi.trim()), f = filterStavki(tel.filter);
-      var nadjene = st.stavke.filter(function (s) { return f(s) && (!q || bezKvacica((s.naziv || "") + " " + s.sifra).indexOf(q) >= 0); });
+      var nadjene = st.stavke.filter(function (s) { return f(s) && (tel.delovi || !deo[s.sifra]) && (!q || bezKvacica((s.naziv || "") + " " + s.sifra).indexOf(q) >= 0); });
       if (!nadjene.length) { lista.appendChild(el("div", { klasa: "pad", stil: "color:var(--mut)", tekst: TEKST.nemaPogodaka })); return; }
       nadjene.slice(0, tel.koliko).forEach(function (s) { lista.appendChild(redTelefon(s)); });
       if (nadjene.length > tel.koliko) {

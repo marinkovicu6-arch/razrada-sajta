@@ -209,7 +209,8 @@
     var t = $("toast");
     isprazni(t).appendChild(ic("ok", 16)); t.appendChild(document.createTextNode(tekst));
     t.classList.add("on"); clearTimeout(tostVreme);
-    tostVreme = setTimeout(function () { t.classList.remove("on"); }, 2600);
+    // duža poruka stoji duže, da stigne da se pročita
+    tostVreme = setTimeout(function () { t.classList.remove("on"); }, Math.max(2600, String(tekst).length * 60));
   };
 
   /* ——— pomoćni oblačić za grafikone (miš i dodir) ——— */
@@ -265,7 +266,7 @@
   A.opasno = function (o) {
     var polje = el("textarea", { klasa: "in", id: "razlog", rows: "3", placeholder: "Upiši zašto ovo radiš…", maxlength: "500" });
     var telo = el("div", null,
-      el("p", { stil: "margin-bottom:12px", tekst: o.tekst }),
+      el("p", { stil: "margin-bottom:12px", tekst: o.tekst }), o.dodatak || null,
       el("div", { klasa: "f" }, el("label", { for: "razlog", tekst: "Razlog (obavezno, ostaje zapisano)" }), polje),
       el("p", { klasa: "note bad", stil: "margin-top:12px", tekst: "Ova radnja se beleži uz tvoje ime i vreme." }));
     var p = A.prozor({
