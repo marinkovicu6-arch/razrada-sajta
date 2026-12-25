@@ -666,7 +666,7 @@
     /** spisak se čita jednom (sa podacima, da se delovi okova razlikuju od stavki), a pretraga radi nad njim */
     function stavke() {
       if (!ucitano) {
-        ucitano = Promise.all([A.rpc("admin_bib_sve"), kategorije()]).then(function (x) {
+        ucitano = Promise.all([A.sveStavke(), kategorije()]).then(function (x) {
           var sve = x[0] || [], deo = A.deloviOkova(sve);
           // zelena se nudi i kad nije objavljena, jer je dodela objavi (infra28_m2); crvena se vidi, ali se ne bira i ide na kraj
           var nudi = sve.filter(function (s) { return (s.provereno !== undefined || s.stanje === "objavljeno") && !s.povucena && !deo[s.sifra]; });
