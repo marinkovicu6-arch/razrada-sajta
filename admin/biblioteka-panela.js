@@ -645,6 +645,16 @@
       });
     });
   }
+  /**
+   * DEKORI BEZ SLIKE (27.12.2026): paket ekrana otpremljen do 27.12. pri svakom sledećem otvaranju adresu slike sa servera
+   * upiše od korena sajta (`/teksture/…`, 404). Izvor je ispravljen u `mostPanela.ts`; ovo ispravlja i takav stariji paket.
+   */
+  function ispraviAdreseSlika() {
+    try {
+      var k = "kat-utex-v6", t = localStorage.getItem(k) || "";
+      if (t.indexOf('"/teksture/') >= 0) localStorage.setItem(k, t.split('"/teksture/').join('"../teksture/'));
+    } catch (e) { /* bez skladišta: ekran crta boju */ }
+  }
   function pripremi() {
     // kod ekrana se priprema dok spisak još stiže
     return Promise.all([preuzmiEkran().then(function (j) { return ucitajMost(j).then(function (BP) { return [j, BP]; }); }), radnik(), stavkeSaServera()]).then(function (x) {
@@ -652,6 +662,7 @@
       return Promise.resolve().then(function () {
         var bp = BP.napravi(stavke, j.paket, kupac ? { kupac: true } : undefined);
         return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter)).then(function (pr) {
+          ispraviAdreseSlika();
           var fajlovi = {};
           Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = slikeKadSeVide(k, k === "biblioteka/Katalog.dc.html" ? stilTelefona(oznaciMestoModela(ispraviOkvir(j.fajlovi[k]))) : j.fajlovi[k]); });
           Object.keys(pr.fajlovi).forEach(function (k) { fajlovi["biblioteka/" + k] = pr.fajlovi[k]; });
