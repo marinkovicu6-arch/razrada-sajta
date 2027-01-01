@@ -527,7 +527,7 @@
       R.sacuvajSesiju(null);
       try { localStorage.removeItem(KLJUC_AKTIVNOSTI); } catch (e) { /* — */ }
       /* ekran Biblioteke (biblioteka-panela.js) ne ostaje u pregledaču posle odjave */
-      try { if (window.caches) caches.delete("razrada-panel-ekran"); } catch (e) { /* — */ }
+      try { if (window.caches) { caches.delete("razrada-panel-ekran"); /* zaključana kopija (`brzina-biblioteke.js`) ostaje samo posle neaktivnosti */ if (razlog !== "neaktivnost") caches.delete("razrada-panel-trezor"); } } catch (e) { /* — */ }
       return s ? R.zahtev("/auth/v1/logout?scope=local", { sesija: s }).catch(function () { return null; }) : null;
     }).then(function () { odjavljen(razlog); });
   };

@@ -155,15 +155,27 @@
    * puna slika kao i do sada. Uvećana slika i kartica stavke uvek traže punu.
    */
   var slicicaUPaketu = null, paketiSlicica = {};
+  function adresaKesa(ime) { return new URL("ekran/_" + ime, location.href).href; }
+  function uKes(ime, t) {
+    return R.sesija().then(function (s) {
+      if (!s) return; // odjava je obrisala skladište: ne pravi se ponovo
+      return caches.open(SKLADISTE).then(function (c) { return c.put(adresaKesa(ime), new Response(t, { headers: { "content-type": /\.js$/.test(ime) ? TIP.js : TIP.json } })); });
+    }).catch(function () { /* puno skladište */ });
+  }
+  /** odgovor iz skladišta pregledača, ili iz zaključane kopije posle odjave zbog neaktivnosti (`A.trezor`), ili null */
+  function izKesa(ime) {
+    return caches.open(SKLADISTE).then(function (c) {
+      return c.match(adresaKesa(ime)).then(function (r) {
+        if (r || !A.trezor) return r || null;
+        return A.trezor.uzmi(ime).then(function (t) { return t == null ? null : uKes(ime, t).then(function () { return new Response(t); }); });
+      });
+    });
+  }
   function uzmiJson(ime) { // iz skladišta pregledača, inače sa servera pa u skladište
-    var kljuc = new URL("ekran/_" + ime, location.href).href;
-    return caches.open(SKLADISTE).then(function (c) { return c.match(kljuc); }).then(function (r) {
+    return izKesa(ime).then(function (r) {
       if (r) return r.json();
       return storage("object/authenticated/biblioteka/panel/" + ime).then(function (o) { return o.text(); }).then(function (t) {
-        return R.sesija().then(function (s) {
-          if (!s) return; // odjava je obrisala skladište: ne pravi se ponovo
-          return caches.open(SKLADISTE).then(function (c) { return c.put(kljuc, new Response(t, { headers: { "content-type": "application/json" } })); }).catch(function () { /* puno skladište */ });
-        }).then(function () { return JSON.parse(t); });
+        return uKes(ime, t).then(function () { if (A.trezor) A.trezor.stavi(ime, t); return JSON.parse(t); });
       });
     });
   }
@@ -193,12 +205,31 @@
       });
     }).catch(function () { return null; });
   }
+  /**
+   * SLIKA KOJE NEMA U PAKETIMA (31.12.2026: enterijer, uređaji, sve dodato posle izrade paketa). Prvi put mora puna; od nje se ovde napravi
+   * sličica iste veličine kao u paketu, pa spisak ne raspakuje slike od 2.000 px.
+   */
+  function smanji(put) {
+    if (!window.createImageBitmap || !window.OffscreenCanvas) return Promise.resolve(null);
+    var url = new URL("ekran/" + put, location.href);
+    return caches.open(SKLADISTE).then(function (c) { return c.match(url.origin + url.pathname); }).then(function (r) { return r && r.blob(); }).then(function (b) {
+      return !b || b.size < 40000 ? null : createImageBitmap(b).then(function (s) {
+        var k = Math.min(1, 256 / Math.max(s.width, s.height)), p = new OffscreenCanvas(Math.max(1, Math.round(s.width * k)), Math.max(1, Math.round(s.height * k)));
+        p.getContext("2d").drawImage(s, 0, 0, p.width, p.height); s.close();
+        return p.convertToBlob({ type: "image/webp", quality: 0.8 });
+      }).then(function (m) { return m.arrayBuffer(); });
+    }).catch(function () { return null; });
+  }
   function slusajRadnika(e) {
     var d = e.data, kome = e.ports && e.ports[0];
     if (!d || typeof d["slika-ekrana"] !== "string" || !kome) return;
     var puna = function () { slikaZaEkran(d["slika-ekrana"]).then(function (ok) { kome.postMessage(ok); }); };
     if (!d.mala) return puna();
-    malaSlicica(d["slika-ekrana"]).then(function (b) { if (b) kome.postMessage(b); else puna(); });
+    var put = d["slika-ekrana"];
+    malaSlicica(put).then(function (b) {
+      if (b) return kome.postMessage(b);
+      return slikaZaEkran(put).then(function (ok) { return ok ? smanji(put) : null; }).then(function (m) { if (m) kome.postMessage(m); else puna(); });
+    });
   }
   /** pločica i sličica u redu spiska koje nisu blizu ekrana ne crtaju se, pa ni ne traže sliku */
   var STIL_SLIKA = '[data-km-red][data-slicica-okvir]{content-visibility:auto;contain-intrinsic-height:auto 160px}'
@@ -219,7 +250,16 @@
   var ADRESA_SLIKE = "const s = this.getAttribute('src') || '';";
   function malaAdresa() { // ide u okvir kao tekst
     window.razradaMala = function (e, s) {
-      if (!/^\.\.?\/(?:teksture|dekori|okov|materijali|uredjaji|dizajn-krila)\/[^/?]+$/.test(s) || !e.closest("[data-km-red]") || e._bezMale === s) return s;
+      if (!/^\.\.?\/(?:teksture|dekori|okov|materijali|uredjaji|dizajn-krila)\/[^/?]+$/.test(s)) return s;
+      if (!e.closest("[data-km-red]")) { // kartica stavke: dok velika slika stiže, vidi se ista mala iz spiska
+        if (e._podloga !== s) {
+          e._podloga = s;
+          e.style.background = 'url("' + s + '?m") center/' + (e.getAttribute("fit") === "cover" ? "cover" : "contain") + " no-repeat";
+          e._img.addEventListener("load", function () { if (e._podloga === s) e.style.background = ""; }, { once: true });
+        }
+        return s;
+      }
+      if (e._bezMale === s) return s;
       if (!e._cuvaMalu) {
         e._cuvaMalu = true;
         e._img.addEventListener("error", function () { var a = e._img.getAttribute("src") || ""; if (/\?m$/.test(a)) { e._bezMale = a.slice(0, -2); e._sync(); } });
@@ -232,35 +272,109 @@
     if (ime === "biblioteka/pic-img.js" && sadrzaj.indexOf(SLIKA_CRTA) >= 0) return "(" + cuvarVidljivih + ")();\n(" + malaAdresa + ")();\n" + sadrzaj.replace(ADRESA_SLIKE, "const s = window.razradaMala(this, this.getAttribute('src') || '');").replace(SLIKA_CRTA, function () { return "if (ok && !this._vidi && window.razradaKadSeVidi) window.razradaKadSeVidi(this); else " + SLIKA_CRTA.slice(0, -1) + " && (this._img.removeAttribute('src'), true))"; });
     return sadrzaj;
   }
+  /** šta je na serveru u `panel/` (ekran, paketi sličica, ključ trezora); jedno pitanje po otvaranju */
+  var spisakPanela = null;
+  function listaPanela() {
+    if (!spisakPanela) {
+      spisakPanela = storage("object/list/biblioteka", { metod: "POST", telo: { prefix: "panel/", limit: 100, sortBy: { column: "created_at", order: "desc" } } })
+        .then(function (r) { return r.json(); }).then(function (l) { return l || []; });
+      var zaboravi = function () { spisakPanela = null; };
+      spisakPanela.then(function () { setTimeout(zaboravi, 60000); }, zaboravi);
+    }
+    return spisakPanela;
+  }
+  /**
+   * EKRAN SE PREUZIMA JEDNOM (31.12.2026): 1,8 MB je išlo pri svakom otvaranju. Ime fajla je otisak sadržaja, pa isti ekran ostaje u skladištu
+   * pregledača dok glavna ne otpremi nov: kod posebno (`_most-…js`, pregledač tada pamti i preveden kod), ostalo posebno (`_delovi-…json`).
+   */
+  var ekranStize = null;
   function preuzmiEkran() {
     if (paket) return Promise.resolve(paket);
-    return storage("object/list/biblioteka", { metod: "POST", telo: { prefix: "panel/", limit: 100, sortBy: { column: "created_at", order: "desc" } } })
-      .then(function (r) { return r.json(); })
-      .then(function (spisak) {
-        pripremiSlicice(spisak || []);
-        var f = (spisak || []).filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); })[0];
-        if (!f) { var g = new Error("NEMA_EKRANA"); g.nemaEkrana = true; throw g; }
-        return storage("object/authenticated/biblioteka/panel/" + encodeURIComponent(f.name)).then(function (r) { return r.json(); });
-      })
-      .then(function (j) {
-        if (!j || j.oblik !== 1 || !j.fajlovi || !j.most) throw new Error("Ekran Biblioteke na serveru nije ispravan.");
-        paket = j;
-        return j;
+    if (ekranStize) return ekranStize;
+    ekranStize = listaPanela().then(function (spisak) {
+      pripremiSlicice(spisak);
+      var f = spisak.filter(function (o) { return /^ekran-[0-9a-f]+\.json$/.test(o.name); })[0];
+      if (!f) { var g = new Error("NEMA_EKRANA"); g.nemaEkrana = true; throw g; }
+      var h = /^ekran-([0-9a-f]+)/.exec(f.name)[1], delovi = "delovi-" + h + ".json", most = "most-" + h + ".js";
+      return Promise.all([izKesa(delovi), izKesa(most)]).then(function (x) { return x[0] && x[1] ? x[0].json() : null; }).catch(function () { return null; }).then(function (j) {
+        if (j && j.oblik === 1 && j.fajlovi) { j.mostIme = most; j.otisak = h; return j; }
+        return storage("object/authenticated/biblioteka/panel/" + encodeURIComponent(f.name)).then(function (r) { return r.json(); }).then(function (j) {
+          if (j) j.otisak = h;
+          if (j && j.oblik === 1 && j.fajlovi && j.most) setTimeout(function () { zapamtiEkran(j, delovi, most, spisak); }, 4000); // posle prikaza, da upis ne koči otvaranje
+          return j;
+        });
       });
+    }).then(function (j) {
+      if (!j || j.oblik !== 1 || !j.fajlovi || !(j.most || j.mostIme)) throw new Error("Ekran Biblioteke na serveru nije ispravan.");
+      najaviReact(j);
+      paket = j;
+      return j;
+    });
+    var kraj = function () { ekranStize = null; };
+    ekranStize.then(kraj, kraj);
+    return ekranStize;
+  }
+  function zapamtiEkran(j, delovi, most, spisak) {
+    var bez = {};
+    Object.keys(j).forEach(function (k) { if (k !== "most" && k !== "otisak") bez[k] = j[k]; });
+    var t = JSON.stringify(bez), vazece = {};
+    [delovi, most, "spisak", "otisci", GOTOVO, GOTOVE_SKRIPTE].concat(spisak.map(function (o) { return o.name; })).forEach(function (i) { vazece[i] = true; });
+    var stavi = function (ime, tekst) { return uKes(ime, tekst).then(function () { return A.trezor ? A.trezor.stavi(ime, tekst) : null; }); };
+    return (A.trezor ? A.trezor.ocisti(function (i) { return !!vazece[i]; }) : Promise.resolve()).then(function () { return stavi(most, j.most); }).then(function () { return stavi(delovi, t); });
+  }
+  /** React ekrana stiže sa druge adrese tek kad se okvir otvori; ovako kreće čim se zna koji je */
+  function najaviReact(j) {
+    try {
+      var t = j.fajlovi["biblioteka/support.js"] || "";
+      ["REACT", "REACT_DOM"].forEach(function (k) {
+        var u = new RegExp("var " + k + '_URL = "(https://unpkg\\.com/[^"]+)"').exec(t);
+        if (!u) return;
+        var l = document.createElement("link");
+        l.rel = "preload"; l.as = "script"; l.crossOrigin = "anonymous"; l.href = u[1];
+        document.head.appendChild(l);
+      });
+    } catch (e) { /* stiže kao i do sada */ }
   }
   function ucitajMost(j) {
     if (mostUcitan) return mostUcitan;
-    mostUcitan = new Promise(function (ok, ne) {
-      var url = URL.createObjectURL(new Blob([j.most], { type: "text/javascript" }));
-      var s = document.createElement("script");
-      s.src = url;
-      s.onload = function () { URL.revokeObjectURL(url); window.RAZRADA_BIBLIOTEKA_PANELA ? ok(window.RAZRADA_BIBLIOTEKA_PANELA) : ne(new Error("Kod Biblioteke se nije učitao.")); };
-      s.onerror = function () { URL.revokeObjectURL(url); ne(new Error("Kod Biblioteke se nije učitao.")); };
-      document.head.appendChild(s);
-    });
+    var skripta = function (adresa) {
+      return new Promise(function (ok, ne) {
+        var s = document.createElement("script"), nije = function () { ne(new Error("Kod Biblioteke se nije učitao.")); };
+        s.src = adresa;
+        s.onload = function () { window.RAZRADA_BIBLIOTEKA_PANELA ? ok(window.RAZRADA_BIBLIOTEKA_PANELA) : nije(); };
+        s.onerror = nije;
+        document.head.appendChild(s);
+      });
+    };
+    var izTeksta = function () {
+      return (j.most ? Promise.resolve(j.most) : izKesa(j.mostIme).then(function (r) { if (!r) throw new Error("Kod Biblioteke se nije učitao."); return r.text(); })).then(function (t) {
+        var url = URL.createObjectURL(new Blob([t], { type: "text/javascript" })), kraj = function () { URL.revokeObjectURL(url); };
+        var p = skripta(url);
+        p.then(kraj, kraj);
+        return p;
+      });
+    };
+    // stalna adresa (daje je uslužni radnik iz skladišta): pregledač ne prevodi 5 MB koda svaki put
+    mostUcitan = j.mostIme && navigator.serviceWorker && navigator.serviceWorker.controller ? skripta(adresaKesa(j.mostIme)).catch(izTeksta) : izTeksta();
     mostUcitan.catch(function () { mostUcitan = null; });
     return mostUcitan;
   }
+  /**
+   * PRIPREMA UNAPRED (31.12.2026): dok je admin na nekom drugom odeljku, ekran, kod i spisak stižu u pozadini, pa klik na Biblioteku ne čeka
+   * mrežu. Uz uključenu štednju podataka se ne radi; greška se ne javlja, jer se pri otvaranju sve traži ponovo.
+   */
+  var unapred = false;
+  window.addEventListener("admin:odeljak", function (e) {
+    var ime = e.detail && e.detail.ime;
+    if (unapred || !window.caches || ime === "biblioteka" || ime === "biblioteka-firme" || (navigator.connection && navigator.connection.saveData)) return;
+    unapred = true;
+    var miruje = function (f) { if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 4000 }); else setTimeout(f, 300); }, nista = function () { /* — */ };
+    setTimeout(function () {
+      radnik().catch(nista);
+      A.sveStavke().catch(nista);
+      preuzmiEkran().then(function (j) { miruje(function () { ucitajMost(j).catch(nista); }); }).catch(nista);
+    }, 1200);
+  });
   /**
    * Uslužni radnik daje okviru fajlove ekrana. Neki pregledači ga nemaju ili ga odbiju iako `sw-panela.js` stiže (20.12.:
    * pregledač u aplikaciji Claude — „An unknown error occurred when fetching the script"). Tada nema ekrana: jasna poruka
@@ -290,20 +404,30 @@
     for (var i = 0; i < t.length; i++) { var z = t.charCodeAt(i); a = Math.imul(a ^ z, 2654435761); b = Math.imul(b ^ z, 1597334677); }
     return t.length + "-" + (a >>> 0).toString(36) + (b >>> 0).toString(36);
   }
-  /** u skladište idu samo fajlovi koji su drugačiji nego prošli put (8 MB upisa je na sporom disku 2 s) */
-  function upisiFajlove(svi) {
+  /** u skladište idu samo fajlovi koji su drugačiji nego prošli put (8 MB upisa je na sporom disku 2 s); `kljuc` = od čega su (`kljucPripreme`) */
+  function upisiFajlove(svi, kljuc) {
     var popis = new URL("ekran/_otisci", location.href).href, novi = {};
     Object.keys(svi).forEach(function (ime) { novi[ime] = otisakTeksta(svi[ime]); });
     return caches.open(SKLADISTE).then(function (c) {
       return Promise.all([c.match(popis).then(function (r) { return r ? r.json() : {}; }), c.keys()]).then(function (x) {
         var stari = x[0] || {}, ima = {}, fajlovi = {};
+        if (kljuc) novi._kljuc = kljuc;
         x[1].forEach(function (k) { ima[k.url] = true; });
         Object.keys(svi).forEach(function (ime) { if (stari[ime] !== novi[ime] || !ima[new URL("ekran/" + ime, location.href).href]) fajlovi[ime] = svi[ime]; });
-        if (!Object.keys(fajlovi).length) return;
+        if (!Object.keys(fajlovi).length && stari._kljuc === novi._kljuc) return;
         // popis se briše pre upisa: prekinut upis ne sme da izgleda kao gotov
         return c.delete(popis).then(function () { return upisi(c, fajlovi); }).then(function () { return c.put(popis, new Response(JSON.stringify(novi), { headers: { "content-type": "application/json" } })); });
       });
     });
+  }
+  /** da li su fajlovi ekrana u skladištu već baš oni koji se traže */
+  function naMestu(kljuc) {
+    return caches.open(SKLADISTE).then(function (c) {
+      return Promise.all([c.match(new URL("ekran/_otisci", location.href).href).then(function (r) { return r ? r.json() : {}; }), c.keys()]).then(function (x) {
+        var ima = {}; x[1].forEach(function (k) { ima[k.url] = true; });
+        return x[0]._kljuc === kljuc && Object.keys(x[0]).every(function (ime) { return ime === "_kljuc" || ima[new URL("ekran/" + ime, location.href).href]; });
+      });
+    }).catch(function () { return false; });
   }
   function upisi(c, fajlovi) {
     return Promise.resolve().then(function () {
@@ -397,6 +521,9 @@
     try {
       var k = stanje.okvir.contentWindow.RAZRADA_KATALOG, cur = k && k.state && k.state.cur;
       var sifra = cur ? stanje.bp.sifraPoId(String(cur)) : null, s = sifra ? stanje.poSifri[sifra] : null, m = s && s.podaci && s.podaci.model3d;
+      /* enterijer sa više modela: varijanta izabrana na ekranu, isti redosled kao `modeliEnterijera` */
+      var svi = s && s.podaci && s.podaci.kategorija === "enterijer" && s.podaci.podaci && s.podaci.podaci.modeli, v = svi && svi[(k.state.entVar || {})[cur] || 0];
+      if (v) m = { vrsta: "fajl", ref: v.ref };
       return m && m.vrsta === "fajl" && /^modeli\/[0-9a-f]{64}\.glb$/.test(m.ref) ? m.ref : null;
     } catch (e) { return null; }
   }
@@ -655,22 +782,58 @@
       if (t.indexOf('"/teksture/') >= 0) localStorage.setItem(k, t.split('"/teksture/').join('"../teksture/'));
     } catch (e) { /* bez skladišta: ekran crta boju */ }
   }
+  A.otisakTeksta = otisakTeksta;
+  A.kljucKesa = function () {
+    return listaPanela().then(function (l) {
+      if (!l.some(function (o) { return o.name === "kljuc-kesa.json"; })) return null;
+      return storage("object/authenticated/biblioteka/panel/kljuc-kesa.json").then(function (r) { return r.json(); }).then(function (j) { return (j && j.kljuc) || null; });
+    });
+  };
+  /**
+   * ISTA BIBLIOTEKA SE NE SASTAVLJA PONOVO (31.12.2026). Od 3.400 stavki je ekran pri svakom otvaranju iznova pravio istih pet skripti, na
+   * telefonu nekoliko sekundi. Rezultat se pamti uz ključ: verzija panela, ekran, spisak sa servera (stanje, provera, dodela, verzija svake
+   * stavke), filter i dan (cena važi po datumu). Bilo šta drugačije → sve se sastavlja kao i do sada. Biblioteka firme se ne pamti.
+   */
+  var GOTOVO = "gotovo.json", GOTOVE_SKRIPTE = "gotove-skripte.json", VERZIJA_PANELA = (document.currentScript && document.currentScript.src) || "";
+  function kljucPripreme(j, stavke) {
+    return kupac || !j.otisak || !stavke.otisak ? null : [VERZIJA_PANELA, j.otisak, stavke.otisak, filter, new Date().toDateString()].join("|");
+  }
+  function uzmiGotovo(kljuc) {
+    if (!kljuc) return Promise.resolve(null);
+    return izKesa(GOTOVO).then(function (r) { return r && r.json(); }).then(function (g) {
+      if (!g || g.kljuc !== kljuc || !g.kes) return null;
+      return naMestu(kljuc).then(function (da) {
+        if (da) return g;
+        return izKesa(GOTOVE_SKRIPTE).then(function (r) { return r && r.json(); }).then(function (s) { if (!s || s.kljuc !== kljuc) return null; g.fajlovi = s.fajlovi; return g; });
+      });
+    }).catch(function () { return null; });
+  }
+  function zapamtiGotovo(kljuc, pr) {
+    if (!kljuc || !pr.kes) return;
+    setTimeout(function () {
+      var kes = pr.kes(); if (!kes) return;
+      var a = JSON.stringify({ kljuc: kljuc, kes: kes }), b = JSON.stringify({ kljuc: kljuc, fajlovi: pr.fajlovi });
+      uKes(GOTOVE_SKRIPTE, b).then(function () { return uKes(GOTOVO, a); }).then(function () { return A.trezor ? A.trezor.stavi(GOTOVE_SKRIPTE, b).then(function () { return A.trezor.stavi(GOTOVO, a); }) : null; });
+    }, 5000);
+  }
   function pripremi() {
     // kod ekrana se priprema dok spisak još stiže
     return Promise.all([preuzmiEkran().then(function (j) { return ucitajMost(j).then(function (BP) { return [j, BP]; }); }), radnik(), stavkeSaServera()]).then(function (x) {
-      var j = x[0][0], BP = x[0][1], stavke = x[2] || [];
-      return Promise.resolve().then(function () {
+      var j = x[0][0], BP = x[0][1], stavke = x[2] || [], kljuc = kljucPripreme(j, stavke);
+      return uzmiGotovo(kljuc).then(function (gotovo) {
         var bp = BP.napravi(stavke, j.paket, kupac ? { kupac: true } : undefined);
-        return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter)).then(function (pr) {
+        return bp.pripremi(kupac ? function () { return true; } : filterStavki(filter), gotovo && gotovo.kes).then(function (pr) {
           ispraviAdreseSlika();
-          var fajlovi = {};
+          var izKesaJe = gotovo && !Object.keys(pr.fajlovi).length; // ekran otpremljen pre 31.12. ne zna za keš i sastavi sve
+          var fajlovi = {}, skripte = izKesaJe ? gotovo.fajlovi : pr.fajlovi;
+          if (!skripte) return Promise.resolve(); // već u skladištu
           Object.keys(j.fajlovi).forEach(function (k) { fajlovi[k] = slikeKadSeVide(k, k === "biblioteka/Katalog.dc.html" ? stilTelefona(oznaciMestoModela(ispraviOkvir(j.fajlovi[k]))) : j.fajlovi[k]); });
-          Object.keys(pr.fajlovi).forEach(function (k) { fajlovi["biblioteka/" + k] = pr.fajlovi[k]; });
-          return upisiFajlove(fajlovi).then(function () {
+          Object.keys(skripte).forEach(function (k) { fajlovi["biblioteka/" + k] = skripte[k]; });
+          return upisiFajlove(fajlovi, kljuc).then(function () { if (!izKesaJe) zapamtiGotovo(kljuc, pr); });
+        }).then(function () {
             var poSifri = {};
             stavke.forEach(function (s) { poSifri[s.sifra] = s; });
-            return { BP: BP, bp: bp, stavke: stavke, poSifri: poSifri, pr: pr };
-          });
+            return { BP: BP, bp: bp, stavke: stavke, poSifri: poSifri };
         });
       });
     });
